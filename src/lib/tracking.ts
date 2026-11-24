@@ -45,6 +45,7 @@ async function handleLocations(locations: Location.LocationObject[]) {
   let added = 0;
   for (const l of sorted) {
     if (l.timestamp < run.started_at) continue;
+    if (prev && l.timestamp <= prev.t) continue; // already seen from the other location source
     const p = toPoint(l);
     if (!acceptFix(prev, p)) continue;
     if (prev) added += haversine(prev, p);
@@ -73,16 +74,18 @@ export async function ensurePermissions(): Promise<PermissionResult> {
   return bg.status === 'granted' ? 'ok' : 'foreground-only';
 }
 
-// Foreground fallback, used when background updates aren't available (e.g. in Expo Go).
+// Foreground watcher. Runs alongside the background task on every build: Expo Go on iOS accepts
+// startLocationUpdatesAsync but never delivers to the task, so without this a run records nothing.
+// Duplicate fixes from the two sources are dropped by timestamp in handleLocations.
 let foregroundSub: Location.LocationSubscription | null = null;
 
 async function startUpdates() {
-  if (foregroundSub) return;
   try {
-    if (await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK)) return;
-    await startBackgroundUpdates();
+    if (!(await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK))) await startBackgroundUpdates();
   } catch (e) {
-    console.warn('[tracking] background updates unavailable, tracking in the foreground only', e);
+    console.warn('[tracking] background updates unavailable; tracking only while the app is open', e);
+  }
+  if (!foregroundSub) {
     foregroundSub = await Location.watchPositionAsync(
       { accuracy: Location.Accuracy.BestForNavigation, timeInterval: 1000, distanceInterval: 0 },
       (loc) => {

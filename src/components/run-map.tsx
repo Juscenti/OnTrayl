@@ -31,7 +31,7 @@ export function RunMap() {
   const [permission, setPermission] = useState<'pending' | 'granted' | 'denied'>('pending');
   const [routeName, setRouteName] = useState<string | null>(null);
 
-  const { run, points, distance, ghost, togglePause, stop, elapsedMs } = useRunStore();
+  const { run, points, distance, ghost, lastFix, togglePause, stop, elapsedMs } = useRunStore();
   const soundmarks = useSoundmarks((s) => s.items);
   const zones = usePrivacyZones((s) => s.zones);
   const now = useTick(run != null);
@@ -75,6 +75,13 @@ export function RunMap() {
     <View style={styles.container}>
       <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
         <Label>{routeName ? `Racing on ${routeName}` : ghost ? 'Ghost race' : 'Solo run'}</Label>
+        {points.length === 0 && (
+          <Label color={C.mustardInk}>
+            {lastFix?.accuracy != null
+              ? `Waiting for a sharper GPS fix (±${Math.round(lastFix.accuracy)} m, need ±30 m). Step outside.`
+              : 'Waiting for GPS…'}
+          </Label>
+        )}
         {ghostGap ? (
           <GapTicket
             metres={ghostGap.metres}
