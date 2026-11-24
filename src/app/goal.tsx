@@ -3,6 +3,7 @@ import { View } from 'react-native';
 
 import { GoalEditor } from '@/components/goal-editor';
 import { Button, Label, P, Segmented } from '@/components/kit';
+import { SheetHeader } from '@/components/sheet-header';
 import type { WeekStart } from '@/db/types';
 import { useSettings } from '@/store/settings';
 import { makeStyles } from '@/theme';
@@ -13,6 +14,7 @@ export default function GoalSheet() {
   const { week_start, set } = useSettings();
   return (
     <View style={s.root}>
+      <SheetHeader title="Weekly goal" />
       <P dim>Time goals count moving time. Distance goals count every run.</P>
       <GoalEditor />
       <Label>Week starts on</Label>
@@ -30,5 +32,5 @@ export default function GoalSheet() {
 }
 
 const useStyles = makeStyles((c) => ({
-  root: { flex: 1, backgroundColor: c.bg, padding: 20, gap: 16 },
+  root: { flex: 1, backgroundColor: c.bg, paddingTop: 30, paddingHorizontal: 26, paddingBottom: 24, gap: 16 },
 }));

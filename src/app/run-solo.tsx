@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 
 import { Button, Label, P, Segmented } from '@/components/kit';
+import { SheetHeader } from '@/components/sheet-header';
 import { listRoutes, setStarred } from '@/db/routes';
 import { listRunsOnRoute } from '@/db/runs';
 import type { Run, RouteSummary } from '@/db/types';
@@ -71,6 +72,7 @@ export default function RunSoloSheet() {
 
   return (
     <ScrollView style={s.root} contentContainerStyle={s.content}>
+      <SheetHeader eyebrow="How do you want to run?" title="Run solo" />
       <Button title="Free run" subtitle="Just track it" onPress={() => go(false)} busy={busy && !route} style={{ minHeight: 76 }} />
 
       <View style={{ gap: 4, marginTop: 8 }}>
@@ -152,7 +154,8 @@ export default function RunSoloSheet() {
 
 const useStyles = makeStyles((c) => ({
   root: { flex: 1, backgroundColor: c.bg },
-  content: { padding: 18, gap: 10, paddingBottom: 40 },
+  // Generous padding: paint buttons bleed past their edges and a ScrollView clips its content.
+  content: { paddingTop: 30, paddingHorizontal: 26, gap: 12, paddingBottom: 48 },
   route: {
     flexDirection: 'row',
     alignItems: 'center',

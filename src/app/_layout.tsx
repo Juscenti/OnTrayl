@@ -77,12 +77,12 @@ export default function RootLayout() {
           <Stack.Screen name="run/[id]" options={{ title: 'Run' }} />
           <Stack.Screen
             name="goal"
-            options={{ title: 'Weekly goal', presentation: 'formSheet', sheetAllowedDetents: [0.6, 0.9], sheetGrabberVisible: true }}
+            options={{ title: 'Weekly goal', headerShown: false, presentation: 'formSheet', sheetAllowedDetents: [0.6, 0.9], sheetGrabberVisible: true, sheetCornerRadius: 22 }}
           />
           <Stack.Screen name="notifications" options={{ title: 'Notifications' }} />
           <Stack.Screen
             name="run-solo"
-            options={{ title: 'Run solo', presentation: 'formSheet', sheetAllowedDetents: [0.75, 1], sheetGrabberVisible: true }}
+            options={{ title: 'Run solo', headerShown: false, presentation: 'formSheet', sheetAllowedDetents: [0.8, 1], sheetGrabberVisible: true, sheetCornerRadius: 22 }}
           />
           <Stack.Screen name="together" options={{ title: 'Run together', headerShown: false }} />
           <Stack.Screen name="drop" options={{ title: 'Drop something here', presentation: 'modal' }} />

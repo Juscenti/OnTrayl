@@ -121,7 +121,7 @@ export default function TogetherHome() {
 
 const useStyles = makeStyles((c) => ({
   root: { flex: 1, backgroundColor: c.bg },
-  content: { padding: 16, gap: 14, paddingBottom: 40 },
+  content: { paddingVertical: 18, paddingHorizontal: 20, gap: 14, paddingBottom: 40 },
   joinRow: { flexDirection: 'row', gap: 10, alignItems: 'center' },
   codeInput: { flex: 1.4, fontFamily: F.monoBold, fontSize: 20, letterSpacing: 4, textAlign: 'center' },
   chips: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },

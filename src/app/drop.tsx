@@ -263,7 +263,7 @@ function PhotoPicker({ uri, onPick }: { uri: string | null; onPick: (u: string) 
 
 const useStyles = makeStyles((c) => ({
   root: { flex: 1, backgroundColor: c.bg },
-  content: { padding: 18, gap: 14, paddingBottom: 40 },
+  content: { paddingVertical: 20, paddingHorizontal: 24, gap: 14, paddingBottom: 40 },
   center: { alignItems: 'center', justifyContent: 'center', padding: 28, gap: 14 },
   gateBig: { color: c.brick, fontFamily: F.displayBold, fontSize: 30, lineHeight: 36, textAlign: 'center' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
