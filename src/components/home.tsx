@@ -1,486 +1,211 @@
-import * as Location from 'expo-location';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { listRoutes, listRuns, type Route, type Run } from '@/lib/db';
-import { formatDistance, formatDuration, haversine, type LatLng } from '@/lib/geo';
-import { useSoundmarks } from '@/lib/soundmarks';
-import { GOAL_OPTIONS, getWeeklyGoalKm, relativeTime, setWeeklyGoalKm, streak, thisWeek } from '@/lib/stats-legacy';
-import { ensurePermissions } from '@/lib/tracking';
-import { useRunStore } from '@/store/run-store';
+import { listNotifications } from '@/db/notifications';
+import { listRuns } from '@/db/runs';
+import type { AppNotification, RunWithRoute } from '@/db/types';
+import { useAuth } from '@/lib/auth';
+import { checkWeeklyGoal } from '@/lib/notify';
+import { goalProgress, thisWeek, weeklyStreak } from '@/lib/stats';
+import { dayAndTime, greeting } from '@/lib/time';
+import { clock, distNum, hm, M_PER_MI, pace, paceUnit, unitLabel } from '@/lib/units';
+import { useSettings } from '@/store/settings';
+import { F, makeStyles, useTheme } from '@/theme';
 
-import { C, F, Label, Segmented, Ticket } from './kit';
-
-type Mode = 'ghost' | 'soundmark' | 'pals';
-type RunRow = Run & { route_name: string | null };
-type Note = { key: string; text: string; when?: number; serial: number; onPress?: () => void };
+import { Label, ProgressBar, Tile } from './kit';
+import { NotificationRow } from './notification-row';
 
 /**
- * Run tab home, merged from the three design concepts:
- * date line + "Today" (V2/V3), half-filled weekly goal circle (V1), streak with tally marks (V1/V3),
- * notification tickets (V1/V3), Ghost/Soundmark/Pals switcher (V2), START stamp (V1), status strip (V3).
+ * Run tab home. Order (brief §3): header, 4 stats, weekly goal + streak, Run Solo / Run Together,
+ * Drop something here, notifications. No map, no settings icon. Only notifications scroll.
  */
 export function Home() {
   const insets = useSafeAreaInsets();
-  const [runs, setRuns] = useState<RunRow[]>([]);
-  const [routes, setRoutes] = useState<Route[]>([]);
-  const [here, setHere] = useState<LatLng | null>(null);
-  const [gps, setGps] = useState<'ready' | 'off' | 'unknown'>('unknown');
-  const [goal, setGoal] = useState(getWeeklyGoalKm);
-  const [mode, setMode] = useState<Mode>('soundmark');
-  const [routeId, setRouteId] = useState<number | null>(null);
-  const [busy, setBusy] = useState(false);
-  const soundmarks = useSoundmarks((s) => s.items);
-  const start = useRunStore((s) => s.start);
+  const s = useStyles();
+  const c = useTheme();
+  const user = useAuth((a) => a.user);
+  const { units, goal_type, goal_value, week_start } = useSettings();
+  const [runs, setRuns] = useState<RunWithRoute[]>([]);
+  const [notes, setNotes] = useState<AppNotification[]>([]);
 
-  useFocusEffect(
-    useCallback(() => {
-      listRuns().then((r) => setRuns(r as RunRow[]));
-      listRoutes().then((r) => {
-        setRoutes(r);
-        setRouteId((id) => id ?? r[0]?.id ?? null);
-      });
-      useSoundmarks.getState().refresh();
-      Location.getForegroundPermissionsAsync().then(async ({ status }) => {
-        setGps(status === 'granted' ? 'ready' : 'off');
-        if (status !== 'granted') return;
-        const l = await Location.getLastKnownPositionAsync();
-        if (l) setHere({ lat: l.coords.latitude, lng: l.coords.longitude });
-      });
-    }, []),
+  const load = useCallback(() => {
+    listRuns().then(setRuns);
+    checkWeeklyGoal()
+      .catch(() => {})
+      .finally(() => listNotifications(20).then(setNotes));
+  }, []);
+  useFocusEffect(load);
+
+  const week = useMemo(() => thisWeek(runs, week_start), [runs, week_start]);
+  const goal = useMemo(() => goalProgress(week, { goal_type, goal_value }), [week, goal_type, goal_value]);
+  const streak = useMemo(
+    () => weeklyStreak(runs, { goal_type, goal_value }, week_start),
+    [runs, goal_type, goal_value, week_start],
   );
 
-  const week = useMemo(() => thisWeek(runs), [runs]);
-  const st = useMemo(() => streak(runs), [runs]);
-  const notes = useMemo(
-    () => buildNotes(runs, routes, soundmarks, here, (id) => {
-      setMode('ghost');
-      setRouteId(id);
-    }),
-    [runs, routes, soundmarks, here],
-  );
-
-  function pickGoal() {
-    Alert.alert('Weekly goal', 'How far do you want to run each week?', [
-      ...GOAL_OPTIONS.map((km) => ({
-        text: `${km} km`,
-        onPress: () => {
-          setWeeklyGoalKm(km);
-          setGoal(km);
-        },
-      })),
-      { text: 'Cancel', style: 'cancel' as const },
-    ]);
-  }
-
-  const route = routes.find((r) => r.id === routeId) ?? null;
-  const canStart = mode === 'soundmark' || (mode === 'ghost' && route != null);
-
-  async function begin() {
-    setBusy(true);
-    try {
-      const perm = await ensurePermissions();
-      if (perm === 'denied') {
-        Alert.alert('Location needed', 'Allow location access to record a run.');
-        return;
-      }
-      if (perm === 'foreground-only') {
-        Alert.alert(
-          'Keep the screen on',
-          'Background location is off, so tracking may stop when the screen locks. Set location to "Allow all the time" in Settings to fix this.',
-        );
-      }
-      if (mode === 'ghost' && route) await start({ routeId: route.id, ghostRunId: route.best_run_id });
-      else await start();
-    } catch (e) {
-      Alert.alert('Could not start the run', String(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const pct = Math.min(1, week.km / goal);
+  const unitM = units === 'mi' ? M_PER_MI : 1000;
+  const goalDone = goal_type === 'time' ? hm(goal.done) : `${(goal.done / unitM).toFixed(1)}`;
+  const goalTarget = goal_type === 'time' ? hm(goal.target) : `${Math.round(goal.target / unitM)} ${unitLabel(units)}`;
+  const goalLeft = goal_type === 'time' ? hm(goal.left) : `${(goal.left / unitM).toFixed(1)} ${unitLabel(units)}`;
+  const firstName = user?.name?.split(' ')[0];
+  const unread = notes.filter((n) => !n.read).length;
 
   return (
-    <ScrollView
-      style={styles.screen}
-      contentContainerStyle={[styles.content, { paddingTop: insets.top + 10 }]}
-      showsVerticalScrollIndicator={false}>
-      {/* Header */}
-      <View style={styles.header}>
-        <View style={{ flex: 1 }}>
-          <Label>{dateLine()}</Label>
-          <Text style={styles.today}>Today</Text>
-          <Text style={styles.tagline}>{st.ranToday ? 'Nice work. Go again?' : 'Let’s get after it.'}</Text>
-        </View>
+    <View style={[s.screen, { paddingTop: insets.top + 8 }]}>
+      {/* 1. Header */}
+      <View style={s.header}>
+        <Label>{dayAndTime()}</Label>
+        <Text style={s.greeting} accessibilityRole="header">
+          {greeting()}
+          {firstName ? `, ${firstName}` : ''}.
+        </Text>
+      </View>
+
+      {/* 2. This week */}
+      <Label>This week</Label>
+      <View style={s.tiles}>
+        <Tile label={unitLabel(units)} value={week.runs ? distNum(week.distanceM, units, 1) : '—'} />
+        <Tile label="Runs" value={week.runs ? String(week.runs) : '—'} />
+        <Tile label={`Pace ${paceUnit(units)}`} value={pace(week.avgPaceSPerM, units)} />
+        <Tile label="Avg run" value={week.avgRunS != null ? clock(week.avgRunS) : '—'} />
+      </View>
+
+      {/* 3 + 4. Weekly goal and streak */}
+      <View style={s.goalRow}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Settings"
-          onPress={() => router.navigate('/profile')}
-          hitSlop={12}
-          style={styles.gear}>
-          <Text style={styles.gearText}>⚙</Text>
+          accessibilityLabel={`Weekly goal: ${goalDone} of ${goalTarget}. Tap to change.`}
+          onPress={() => router.push('/goal')}
+          style={({ pressed }) => [s.card, s.goal, pressed && { opacity: 0.8 }]}>
+          <Label>Weekly goal</Label>
+          <Text style={s.goalLine} numberOfLines={1} adjustsFontSizeToFit>
+            <Text style={s.goalBig}>{goalDone}</Text>
+            <Text style={s.goalOf}> of {goalTarget}</Text>
+          </Text>
+          <ProgressBar pct={goal.pct} color={goal.met ? c.ahead : c.accent} />
+          <Label color={goal.met ? c.ahead : undefined}>{goal.met ? 'Goal hit · nice' : `${goalLeft} to go`}</Label>
+        </Pressable>
+        <View style={[s.card, s.streak]} accessible accessibilityLabel={`${streak.current} week streak. Best ${streak.best}.`}>
+          <Label>Streak</Label>
+          <View style={s.streakLine}>
+            <Text style={s.streakBig}>{streak.current}</Text>
+            <Text style={s.streakUnit}>{streak.current === 1 ? 'WEEK' : 'WEEKS'}</Text>
+          </View>
+          <Label>best {streak.best}</Label>
+        </View>
+      </View>
+
+      {/* 5. Run Solo / Run Together */}
+      <BigAction
+        title="Run Solo"
+        subtitle="Race your past self"
+        primary
+        onPress={() => router.push('/run-solo')}
+      />
+      <BigAction title="Run Together" subtitle="Friends or a new running partner" onPress={() => router.push('/together')} />
+
+      {/* 6. Drop something here */}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityHint="Leave a sound, photo or note pinned to where you are, without starting a run"
+        onPress={() => router.push('/drop')}
+        style={({ pressed }) => [s.drop, pressed && { opacity: 0.7 }]}>
+        <Text style={s.dropIcon}>⌖</Text>
+        <Text style={s.dropText}>Drop something here</Text>
+        <Text style={s.dropHint}>sound · photo · note</Text>
+      </Pressable>
+
+      {/* 7. Notifications (only this part scrolls) */}
+      <View style={s.notesHead}>
+        <Label>Notifications{unread ? ` · ${unread} new` : ''}</Label>
+        <Pressable accessibilityRole="link" onPress={() => router.push('/notifications')} hitSlop={10}>
+          <Label color={c.accentInk}>View all</Label>
         </Pressable>
       </View>
-      <View style={styles.rule} />
-
-      {/* Weekly goal: the half-tone circle from V1, filling up like a glass */}
-      <Label style={styles.center}>Weekly goal</Label>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`Weekly goal: ${week.km.toFixed(1)} of ${goal} kilometres. Tap to change.`}
-        onPress={pickGoal}
-        style={styles.goalWrap}>
-        <View style={styles.goal}>
-          <View style={[styles.goalFill, { height: `${Math.max(4, pct * 100)}%` }]} />
-          <Text style={styles.goalNum}>{week.km.toFixed(1)}</Text>
-          <Text style={styles.goalOf}>of {goal} km</Text>
-        </View>
-      </Pressable>
-      <Label style={styles.center}>
-        {week.runs} {week.runs === 1 ? 'run' : 'runs'} · {formatDuration(week.ms)} this week
-      </Label>
-
-      {/* Streak: big count with a brick side bar (V3) and tally marks (V1) */}
-      <Label style={{ marginTop: 18 }}>Streak</Label>
-      <View style={styles.streak}>
-        <Text style={styles.streakNum}>{st.current}</Text>
-        <View style={{ flex: 1, gap: 4 }}>
-          <Text style={styles.streakUnit}>{st.current === 1 ? 'DAY' : 'DAYS'}{'\n'}IN A ROW</Text>
-          <Tally n={st.current} />
-        </View>
-        <Text style={styles.streakBest}>Best{'\n'}{st.best} {st.best === 1 ? 'day' : 'days'}</Text>
-      </View>
-
-      {/* Notifications as tickets */}
-      <Label style={{ marginTop: 18 }}>Notifications</Label>
-      <View style={{ gap: 8 }}>
-        {notes.map((n) => (
-          <Pressable
-            key={n.key}
-            accessibilityRole={n.onPress ? 'button' : undefined}
-            onPress={n.onPress}
-            disabled={!n.onPress}
-            style={({ pressed }) => pressed && { opacity: 0.7 }}>
-            <Ticket serial={n.serial}>
-              <View style={styles.noteRow}>
-                <Text style={styles.noteText}>{n.text}</Text>
-                {n.when ? <Text style={styles.noteWhen}>{relativeTime(n.when)}</Text> : null}
-              </View>
-            </Ticket>
-          </Pressable>
-        ))}
-      </View>
-
-      {/* Mode switcher (V2) */}
-      <View style={{ marginTop: 22 }}>
-        <Segmented
-          value={mode}
-          onChange={setMode}
-          options={[
-            { value: 'ghost', label: 'Ghost' },
-            { value: 'soundmark', label: 'Soundmark' },
-            { value: 'pals', label: 'Pals' },
-          ]}
-        />
-      </View>
-      <ModeBody mode={mode} routes={routes} routeId={routeId} onPick={setRouteId} nearby={nearbyCount(soundmarks, here)} />
-
-      {/* START stamp (V1) */}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={mode === 'ghost' && route ? `Start a race against your ${route.name} ghost` : 'Start run'}
-        disabled={!canStart || busy}
-        onPress={begin}
-        style={({ pressed }) => [styles.start, { opacity: !canStart || busy ? 0.45 : pressed ? 0.85 : 1 }]}>
-        <View style={styles.startInner}>
-          <Text style={styles.startText}>{busy ? '…' : 'START'}</Text>
-          <Text style={styles.startSub}>
-            {mode === 'ghost' ? (route ? `vs ${route.name} PB ghost` : 'save a route first') : mode === 'pals' ? 'coming soon' : 'solo · sounds unlock as you pass'}
-          </Text>
-        </View>
-      </Pressable>
-
-      {/* Status strip (V3) */}
-      <View style={styles.status}>
-        <Text style={styles.statusText}>{gps === 'off' ? '○ GPS OFF' : '● GPS READY'}</Text>
-        <View style={styles.statusDiv} />
-        <Text style={styles.statusText}>⇣ OFFLINE OK</Text>
-        <View style={styles.statusDiv} />
-        <Text style={styles.statusText}>{soundmarks.length} SOUNDS</Text>
-      </View>
-    </ScrollView>
+      <ScrollView style={s.notes} contentContainerStyle={{ gap: 8, paddingBottom: 12 }}>
+        {notes.length === 0 ? (
+          <Text style={s.empty}>Nothing yet. Finish a run and things start happening.</Text>
+        ) : (
+          notes.slice(0, 3).map((n) => <NotificationRow key={n.id} n={n} onRead={load} />)
+        )}
+      </ScrollView>
+    </View>
   );
 }
 
-function ModeBody({
-  mode,
-  routes,
-  routeId,
-  onPick,
-  nearby,
+function BigAction({
+  title,
+  subtitle,
+  primary,
+  onPress,
 }: {
-  mode: Mode;
-  routes: Route[];
-  routeId: number | null;
-  onPick: (id: number) => void;
-  nearby: number;
+  title: string;
+  subtitle: string;
+  primary?: boolean;
+  onPress: () => void;
 }) {
-  if (mode === 'pals') {
-    return (
-      <Text style={styles.modeText}>
-        Run live with a friend anywhere, on a shared track. Real locations never leave your phone. Coming soon.
-      </Text>
-    );
-  }
-  if (mode === 'soundmark') {
-    return (
-      <Text style={styles.modeText}>
-        A free run. Soundmarks unlock when you pass within 30 m{nearby ? `; ${nearby} within 1 km of you` : ''}. Drop your
-        own mid-run.
-      </Text>
-    );
-  }
-  if (!routes.length) {
-    return (
-      <Text style={styles.modeText}>
-        No ghosts yet. Finish a run and tap “Save as route” on its summary, then race it here.
-      </Text>
-    );
-  }
+  const s = useStyles();
   return (
-    <View style={{ gap: 8, marginTop: 12 }}>
-      <Label>Pick your ghost</Label>
-      {routes.slice(0, 4).map((r) => {
-        const on = r.id === routeId;
-        return (
-          <Pressable
-            key={r.id}
-            accessibilityRole="radio"
-            accessibilityState={{ selected: on }}
-            onPress={() => onPick(r.id)}>
-            <Ticket serial={r.id} tint={on ? C.accentSoft : undefined} style={on ? styles.picked : undefined}>
-              <Text style={styles.routeName}>{r.name}</Text>
-              <Label>
-                {formatDistance(r.distance_m)} · PB {r.best_ms ? formatDuration(r.best_ms) : '–'} · {r.runs}{' '}
-                {r.runs === 1 ? 'run' : 'runs'}
-              </Label>
-            </Ticket>
-          </Pressable>
-        );
-      })}
-    </View>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${title}. ${subtitle}`}
+      onPress={onPress}
+      style={({ pressed }) => [s.big, primary ? s.bigPrimary : s.bigSecondary, pressed && { opacity: 0.85 }]}>
+      <View style={{ flex: 1 }}>
+        <Text style={[s.bigTitle, primary && s.onAccent]}>{title.toUpperCase()}</Text>
+        <Text style={[s.bigSub, primary && s.onAccent]}>{subtitle}</Text>
+      </View>
+      {primary ? <View style={s.youDot} /> : <View style={s.palSquare} />}
+      <Text style={[s.chev, primary && s.onAccent]}>›</Text>
+    </Pressable>
   );
 }
 
-/** Tally marks: groups of four strokes with a slash through them. */
-function Tally({ n }: { n: number }) {
-  const count = Math.min(n, 30);
-  const groups = Array.from({ length: Math.ceil(count / 5) }, (_, i) => Math.min(5, count - i * 5));
-  if (!groups.length) return <Text style={styles.noteWhen}>Run today to start one</Text>;
-  return (
-    <View style={styles.tally} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      {groups.map((g, i) => (
-        <View key={i} style={styles.tallyGroup}>
-          {Array.from({ length: Math.min(g, 4) }, (_, j) => (
-            <View key={j} style={styles.stroke} />
-          ))}
-          {g === 5 && <View style={styles.slash} />}
-        </View>
-      ))}
-    </View>
-  );
-}
-
-function dateLine() {
-  const d = new Date();
-  const day = d.toLocaleDateString(undefined, { weekday: 'long' });
-  const time = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }).toLowerCase().replace(' ', '');
-  return `${day}, ${time}`;
-}
-
-function nearbyCount(items: { lat: number; lng: number; unlocked_at: number | null }[], here: LatLng | null) {
-  if (!here) return 0;
-  return items.filter((s) => !s.unlocked_at && haversine(here, s) <= 1000).length;
-}
-
-function buildNotes(
-  runs: RunRow[],
-  routes: Route[],
-  sounds: { id: number; lat: number; lng: number; unlocked_at: number | null; heard_at: number | null; created_at: number }[],
-  here: LatLng | null,
-  raceRoute: (id: number) => void,
-): Note[] {
-  const notes: Note[] = [];
-  const done = runs.filter((r) => r.status === 'done');
-
-  // Last ghost race result.
-  const lastRace = done.find((r) => r.ghost_run_id);
-  if (lastRace) {
-    const ghost = runs.find((r) => r.id === lastRace.ghost_run_id);
-    if (ghost) {
-      const diff = ghost.moving_ms - lastRace.moving_ms;
-      notes.push({
-        key: 'race',
-        serial: lastRace.id,
-        when: lastRace.ended_at ?? lastRace.started_at,
-        text:
-          diff >= 0
-            ? `You beat your ${lastRace.route_name ?? ''} ghost by ${formatDuration(diff)}`.replace('  ', ' ')
-            : `Your ${lastRace.route_name ?? ''} ghost won by ${formatDuration(-diff)}. Rematch?`.replace('  ', ' '),
-        onPress: () => router.push({ pathname: '/run/[id]', params: { id: String(lastRace.id) } }),
-      });
-    }
-  }
-
-  // Nearest locked sound, or sounds ready to play.
-  const ready = sounds.filter((s) => s.unlocked_at && !s.heard_at);
-  if (ready.length) {
-    notes.push({
-      key: 'ready',
-      serial: ready[0].id,
-      when: ready[0].unlocked_at ?? undefined,
-      text: `${ready.length} ${ready.length === 1 ? 'sound is' : 'sounds are'} ready to hear`,
-      onPress: () => router.navigate('/sounds'),
-    });
-  }
-  const locked = here ? sounds.filter((s) => !s.unlocked_at) : [];
-  if (locked.length && here) {
-    const near = locked.reduce((a, b) => (haversine(here, a) <= haversine(here, b) ? a : b));
-    notes.push({
-      key: 'locked',
-      serial: near.id,
-      when: near.created_at,
-      text: `A sound is waiting ${formatDistance(haversine(here, near))} away`,
-      onPress: () => router.navigate('/sounds'),
-    });
-  }
-
-  // Invite to race the most-run route.
-  const fav = [...routes].sort((a, b) => b.runs - a.runs)[0];
-  if (fav?.best_ms && notes.length < 3) {
-    notes.push({
-      key: 'route',
-      serial: fav.id,
-      text: `Race your ${fav.name} PB ghost · ${formatDuration(fav.best_ms)}`,
-      onPress: () => raceRoute(fav.id),
-    });
-  }
-
-  if (!notes.length) {
-    const last = done[0];
-    notes.push(
-      last
-        ? {
-            key: 'last',
-            serial: last.id,
-            when: last.started_at,
-            text: `Last run: ${formatDistance(last.distance_m)} in ${formatDuration(last.moving_ms)}`,
-            onPress: () => router.push({ pathname: '/run/[id]', params: { id: String(last.id) } }),
-          }
-        : { key: 'hello', serial: 1, text: 'Welcome to Trayl. Your first run leaves your first ghost.' },
-    );
-  }
-  return notes.slice(0, 3);
-}
-
-const GOAL = 188;
-
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: C.bg },
-  content: { paddingHorizontal: 18, paddingBottom: 28 },
-  header: { flexDirection: 'row', alignItems: 'flex-start' },
-  today: { color: C.accent, fontFamily: F.serif, fontSize: 44, lineHeight: 50, marginTop: 4 },
-  tagline: { color: C.dim, fontFamily: F.serifItalic, fontSize: 17 },
-  gear: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  gearText: { color: C.accent, fontSize: 26 },
-  rule: { width: 28, height: 2, backgroundColor: C.brick, marginTop: 12, marginBottom: 18 },
-  center: { textAlign: 'center' },
-  goalWrap: { alignSelf: 'center', marginVertical: 10 },
-  goal: {
-    width: GOAL,
-    height: GOAL,
-    borderRadius: GOAL / 2,
-    borderWidth: 3,
-    borderColor: C.brick,
-    backgroundColor: C.panel,
-    overflow: 'hidden',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  goalFill: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: '#C3D3BC',
-    borderTopWidth: 3,
-    borderTopColor: C.accent,
-  },
-  goalNum: { color: C.brick, fontFamily: F.displayBold, fontSize: 58, lineHeight: 66, fontVariant: ['tabular-nums'] },
-  goalOf: { color: C.brick, fontFamily: F.display, fontSize: 20, lineHeight: 26, marginTop: -4 },
-  streak: {
+const useStyles = makeStyles((c) => ({
+  screen: { flex: 1, backgroundColor: c.bg, paddingHorizontal: 16, gap: 10 },
+  header: { gap: 2, marginBottom: 2 },
+  greeting: { color: c.accentInk, fontFamily: F.serif, fontSize: 30, lineHeight: 36 },
+  tiles: { flexDirection: 'row', gap: 6, marginTop: -4 },
+  goalRow: { flexDirection: 'row', gap: 8 },
+  card: { backgroundColor: c.panel, borderRadius: 10, borderWidth: 1, borderColor: c.line, padding: 12, gap: 6 },
+  goal: { flex: 2.2 },
+  goalLine: { color: c.text },
+  goalBig: { color: c.text, fontFamily: F.displayBold, fontSize: 30 },
+  goalOf: { color: c.dim, fontFamily: F.display, fontSize: 18 },
+  streak: { flex: 1, borderLeftWidth: 3, borderLeftColor: c.brick },
+  streakLine: { flexDirection: 'row', alignItems: 'baseline', gap: 4 },
+  streakBig: { color: c.accentInk, fontFamily: F.displayBold, fontSize: 38, lineHeight: 44 },
+  streakUnit: { color: c.dim, fontFamily: F.monoBold, fontSize: 11, letterSpacing: 1 },
+  big: {
+    minHeight: 76,
+    borderRadius: 12,
+    paddingHorizontal: 18,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
-    borderLeftWidth: 3,
-    borderLeftColor: C.brick,
-    paddingLeft: 14,
-    marginTop: 6,
+    gap: 12,
   },
-  streakNum: { color: C.accent, fontFamily: F.displayBold, fontSize: 64, lineHeight: 72, fontVariant: ['tabular-nums'] },
-  streakUnit: { color: C.dim, fontFamily: F.monoBold, fontSize: 12, letterSpacing: 1.2, lineHeight: 16 },
-  streakBest: { color: C.dim, fontFamily: F.mono, fontSize: 12, textAlign: 'right' },
-  tally: { flexDirection: 'row', gap: 10, flexWrap: 'wrap' },
-  tallyGroup: { flexDirection: 'row', gap: 4, height: 20, alignItems: 'center' },
-  stroke: { width: 2, height: 18, backgroundColor: C.text, borderRadius: 1 },
-  slash: {
-    position: 'absolute',
-    left: -3,
-    width: 26,
-    height: 2,
-    backgroundColor: C.brick,
-    transform: [{ rotate: '-35deg' }],
-  },
-  noteRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 34 },
-  noteText: { flex: 1, color: C.brick, fontFamily: F.mono, fontSize: 14, lineHeight: 19 },
-  noteWhen: { color: C.dim, fontFamily: F.mono, fontSize: 11 },
-  modeText: { color: C.dim, fontFamily: F.body, fontSize: 16, lineHeight: 22, marginTop: 12 },
-  routeName: { color: C.accent, fontFamily: F.serif, fontSize: 19 },
-  picked: { borderColor: C.accent, borderWidth: 1.5 },
-  start: {
-    marginTop: 20,
-    backgroundColor: C.accent,
-    borderRadius: 18,
-    padding: 6,
-    shadowColor: '#1E4D3A',
-    shadowOpacity: 0.25,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 4,
-  },
-  startInner: {
-    borderWidth: 1.5,
-    borderColor: 'rgba(248,243,231,0.55)',
-    borderStyle: 'dashed',
-    borderRadius: 13,
-    alignItems: 'center',
-    paddingVertical: 12,
-  },
-  startText: { color: C.onAccent, fontFamily: F.displayBold, fontSize: 44, lineHeight: 52, letterSpacing: 4 },
-  startSub: { color: 'rgba(248,243,231,0.8)', fontFamily: F.mono, fontSize: 12, letterSpacing: 0.5 },
-  status: {
+  bigPrimary: { backgroundColor: c.accent },
+  bigSecondary: { backgroundColor: c.panel, borderWidth: 1.5, borderColor: c.text },
+  bigTitle: { color: c.text, fontFamily: F.displayBold, fontSize: 24, letterSpacing: 1.5, lineHeight: 30 },
+  bigSub: { color: c.dim, fontFamily: F.mono, fontSize: 12 },
+  onAccent: { color: c.onAccent },
+  chev: { color: c.text, fontSize: 32, lineHeight: 34 },
+  youDot: { width: 14, height: 14, borderRadius: 7, backgroundColor: c.onAccent },
+  palSquare: { width: 14, height: 14, borderRadius: 2, backgroundColor: c.pal },
+  drop: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-    marginTop: 16,
-    paddingVertical: 10,
-    borderRadius: 8,
-    backgroundColor: C.accentSoft,
+    gap: 8,
+    minHeight: 44,
+    alignSelf: 'flex-start',
+    paddingHorizontal: 4,
   },
-  statusText: { color: C.accent, fontFamily: F.monoBold, fontSize: 11, letterSpacing: 1 },
-  statusDiv: { width: 1, height: 14, backgroundColor: C.accent, opacity: 0.3 },
-});
+  dropIcon: { color: c.brick, fontSize: 20 },
+  dropText: { color: c.accentInk, fontFamily: F.monoBold, fontSize: 14, textDecorationLine: 'underline' },
+  dropHint: { color: c.dim, fontFamily: F.mono, fontSize: 11 },
+  notesHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', minHeight: 24 },
+  notes: { flex: 1 },
+  empty: { color: c.dim, fontFamily: F.body, fontSize: 15 },
+}));
