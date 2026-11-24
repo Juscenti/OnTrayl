@@ -1,8 +1,10 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import {
   ActivityIndicator,
+  Animated,
+  Easing,
   Pressable,
-  StyleSheet,
+  Switch,
   Text,
   View,
   type StyleProp,
@@ -10,57 +12,49 @@ import {
   type ViewStyle,
 } from 'react-native';
 
+import { F, light, makeStyles, useTheme, type Palette } from '@/theme';
+
 /**
  * Trayl design kit: a blend of the three concepts in docs/design.
- * - V2: calm paper layout, serif headings, typewriter labels, hairline rules.
- * - V1: ticket cards with a perforated stub and serial number, stamp-style results.
- * - V3: forest green as the main colour, and a huge gap readout.
- * Palette from the shared UI kit: Hunter #1E4D3A, Brick #B5452B, Mustard #D8A32E, Paper #F1EADB.
+ * V2 cream paper layout, serif headings, typewriter labels and hairlines; V1 tickets and stamps;
+ * V3 forest-green accents and huge numbers. All colours come from the active theme.
  */
-export const C = {
-  bg: '#F1EADB', // paper
-  panel: '#F8F3E7', // card, a shade lighter than paper
-  panelHi: '#E8DFCB', // inputs, pressed, sunk areas
-  line: '#D6C9AE', // hairlines and perforations
-  text: '#1C2A22', // ink, a green-black
-  dim: '#6B6656', // labels and units
-  onAccent: '#F8F3E7', // text on green or brick
-  accent: '#1E4D3A', // hunter: you, primary actions
-  accentSoft: '#DCE5D6', // green tint for highlighted cards
-  ghost: '#8A8272', // the ghost: warm grey, drawn hollow and dashed
-  ahead: '#2E6B4A',
-  behind: '#B5452B', // brick
-  brick: '#B5452B',
-  mustard: '#D8A32E',
-  mustardInk: '#8A6410', // mustard dark enough for text on paper
-  locked: '#9C9481',
-  unlocked: '#D8A32E',
-  heard: '#1E4D3A',
-  zone: '#B5452B',
-};
+export { F };
+/** @deprecated static light palette for code not yet on useTheme(). */
+export const C = light;
 
-/** Font families, loaded in the root layout. */
-export const F = {
-  display: 'Oswald_600SemiBold', // big numbers and stamps
-  displayBold: 'Oswald_700Bold',
-  serif: 'Newsreader_500Medium', // headings
-  serifItalic: 'Newsreader_400Regular_Italic',
-  body: 'Newsreader_400Regular',
-  mono: 'IBMPlexMono_400Regular', // typewriter labels and data
-  monoBold: 'IBMPlexMono_600SemiBold',
-};
+type ButtonKind = 'primary' | 'secondary' | 'danger' | 'ghost' | 'pal';
 
 type ButtonProps = {
   title: string;
   onPress?: () => void;
   onLongPress?: () => void;
-  kind?: 'primary' | 'secondary' | 'danger' | 'ghost';
+  kind?: ButtonKind;
   disabled?: boolean;
   busy?: boolean;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
   accessibilityLabel?: string;
   accessibilityHint?: string;
+  subtitle?: string;
 };
+
+function buttonLook(c: Palette, kind: ButtonKind): { box: ViewStyle; text: TextStyle } {
+  switch (kind) {
+    case 'primary':
+      return { box: { backgroundColor: c.accent }, text: { color: c.onAccent } };
+    case 'danger':
+      return { box: { backgroundColor: c.brick }, text: { color: c.onAccent } };
+    case 'pal':
+      return { box: { backgroundColor: c.pal }, text: { color: c.onAccent } };
+    case 'ghost':
+      return {
+        box: { backgroundColor: c.panel, borderWidth: 1.5, borderColor: c.accentInk, borderStyle: 'dashed' },
+        text: { color: c.accentInk },
+      };
+    default:
+      return { box: { backgroundColor: 'transparent', borderWidth: 1.5, borderColor: c.text }, text: { color: c.text } };
+  }
+}
 
 export function Button({
   title,
@@ -72,8 +66,11 @@ export function Button({
   style,
   accessibilityLabel,
   accessibilityHint,
+  subtitle,
 }: ButtonProps) {
-  const look = BUTTON_LOOK[kind];
+  const c = useTheme();
+  const s = useStyles();
+  const look = buttonLook(c, kind);
   return (
     <Pressable
       accessibilityRole="button"
@@ -82,41 +79,105 @@ export function Button({
       onPress={onPress}
       onLongPress={onLongPress}
       disabled={disabled || busy}
-      style={({ pressed }) => [
-        styles.button,
-        look.box,
-        { opacity: disabled ? 0.4 : pressed ? 0.75 : 1 },
-        style,
-      ]}>
+      style={({ pressed }) => [s.button, look.box, { opacity: disabled ? 0.4 : pressed ? 0.75 : 1 }, style]}>
       {busy ? (
-        <ActivityIndicator color={look.text.color} />
+        <ActivityIndicator color={look.text.color as string} />
       ) : (
-        <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.buttonText, look.text]}>
-          {title.toUpperCase()}
-        </Text>
+        <>
+          <Text numberOfLines={1} adjustsFontSizeToFit style={[s.buttonText, look.text]}>
+            {title.toUpperCase()}
+          </Text>
+          {subtitle ? (
+            <Text numberOfLines={1} style={[s.buttonSub, { color: look.text.color }]}>
+              {subtitle}
+            </Text>
+          ) : null}
+        </>
       )}
     </Pressable>
   );
 }
 
-const BUTTON_LOOK: Record<NonNullable<ButtonProps['kind']>, { box: ViewStyle; text: TextStyle }> = {
-  primary: { box: { backgroundColor: C.accent }, text: { color: C.onAccent } },
-  danger: { box: { backgroundColor: C.brick }, text: { color: C.onAccent } },
-  secondary: {
-    box: { backgroundColor: 'transparent', borderWidth: 1.5, borderColor: C.text },
-    text: { color: C.text },
-  },
-  ghost: {
-    box: { backgroundColor: C.panel, borderWidth: 1.5, borderColor: C.accent, borderStyle: 'dashed' },
-    text: { color: C.accent },
-  },
-};
+/**
+ * Press-and-hold button (UI rule 5): a bouncing phone can't trigger it.
+ * The fill sweeps across while held; letting go early cancels.
+ */
+export function HoldButton({
+  title,
+  onComplete,
+  kind = 'primary',
+  holdMs = 800,
+  style,
+  hint = 'Press and hold',
+}: {
+  title: string;
+  onComplete: () => void;
+  kind?: ButtonKind;
+  holdMs?: number;
+  style?: StyleProp<ViewStyle>;
+  hint?: string;
+}) {
+  const c = useTheme();
+  const s = useStyles();
+  const look = buttonLook(c, kind);
+  const progress = useRef(new Animated.Value(0)).current;
+  const anim = useRef<Animated.CompositeAnimation | null>(null);
+
+  function start() {
+    anim.current = Animated.timing(progress, {
+      toValue: 1,
+      duration: holdMs,
+      easing: Easing.linear,
+      useNativeDriver: false,
+    });
+    anim.current.start(({ finished }) => {
+      if (finished) {
+        progress.setValue(0);
+        onComplete();
+      }
+    });
+  }
+  function cancel() {
+    anim.current?.stop();
+    Animated.timing(progress, { toValue: 0, duration: 150, useNativeDriver: false }).start();
+  }
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      accessibilityHint={`${hint} to ${title.toLowerCase()}`}
+      accessibilityActions={[{ name: 'activate' }]}
+      onAccessibilityAction={onComplete}
+      onPressIn={start}
+      onPressOut={cancel}
+      style={[s.button, look.box, { overflow: 'hidden' }, style]}>
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          s.holdFill,
+          {
+            backgroundColor: kind === 'secondary' || kind === 'ghost' ? c.accentSoft : 'rgba(0,0,0,0.22)',
+            width: progress.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }),
+          },
+        ]}
+      />
+      <Text numberOfLines={1} adjustsFontSizeToFit style={[s.buttonText, look.text]}>
+        {title.toUpperCase()}
+      </Text>
+      <Text numberOfLines={1} style={[s.buttonSub, { color: look.text.color }]}>
+        {hint.toLowerCase()}
+      </Text>
+    </Pressable>
+  );
+}
 
 /** A number with its unit/label underneath, e.g. 3.42 over KM. */
 export function Stat({ label, value, color }: { label: string; value: string; color?: string }) {
+  const s = useStyles();
   return (
-    <View style={styles.stat}>
-      <Text style={[styles.statValue, color ? { color } : null]} numberOfLines={1} adjustsFontSizeToFit>
+    <View style={s.stat}>
+      <Text style={[s.statValue, color ? { color } : null]} numberOfLines={1} adjustsFontSizeToFit>
         {value}
       </Text>
       <Label>{label}</Label>
@@ -124,8 +185,33 @@ export function Stat({ label, value, color }: { label: string; value: string; co
   );
 }
 
+/** A small stat card for grids: label on top, big number, optional note. */
+export function Tile({ label, value, note }: { label: string; value: string; note?: string }) {
+  const s = useStyles();
+  return (
+    <View style={s.tile} accessible accessibilityLabel={`${label}: ${value}${note ? `, ${note}` : ''}`}>
+      <Label numberOfLines={1}>{label}</Label>
+      <Text style={s.tileValue} numberOfLines={1} adjustsFontSizeToFit>
+        {value}
+      </Text>
+      {note ? <Label numberOfLines={1}>{note}</Label> : null}
+    </View>
+  );
+}
+
+export function ProgressBar({ pct, color }: { pct: number; color?: string }) {
+  const c = useTheme();
+  const s = useStyles();
+  return (
+    <View style={s.bar}>
+      <View style={[s.barFill, { width: `${Math.max(0, Math.min(1, pct)) * 100}%`, backgroundColor: color ?? c.accent }]} />
+    </View>
+  );
+}
+
 export function Panel({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
-  return <View style={[styles.panel, style]}>{children}</View>;
+  const s = useStyles();
+  return <View style={[s.panel, style]}>{children}</View>;
 }
 
 /** V1's ticket: a card with a perforated stub carrying a serial number. */
@@ -138,14 +224,15 @@ export function Ticket({
   children: ReactNode;
   serial?: string | number;
   tint?: string;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
 }) {
+  const s = useStyles();
   return (
-    <View style={[styles.ticket, tint ? { backgroundColor: tint } : null, style]}>
-      <View style={styles.ticketBody}>{children}</View>
+    <View style={[s.ticket, tint ? { backgroundColor: tint } : null, style]}>
+      <View style={s.ticketBody}>{children}</View>
       {serial != null && (
-        <View style={styles.stub}>
-          <Text style={styles.serial} numberOfLines={1}>
+        <View style={s.stub}>
+          <Text style={s.serial} numberOfLines={1}>
             {String(serial).padStart(5, '0')}
           </Text>
         </View>
@@ -154,45 +241,78 @@ export function Ticket({
   );
 }
 
-/** A stamped result, slightly askew, e.g. "+12 M · 4 S AHEAD". */
-export function Stamp({ children, color = C.accent, style }: { children: ReactNode; color?: string; style?: ViewStyle }) {
+/** A stamped result, slightly askew, e.g. "GHOST BEATEN BY 0:12". */
+export function Stamp({ children, color, style }: { children: ReactNode; color?: string; style?: StyleProp<ViewStyle> }) {
+  const c = useTheme();
+  const s = useStyles();
+  const col = color ?? c.accentInk;
   return (
-    <View style={[styles.stamp, { borderColor: color }, style]}>
-      <Text style={[styles.stampText, { color }]}>{children}</Text>
+    <View style={[s.stamp, { borderColor: col }, style]}>
+      <Text style={[s.stampText, { color: col }]}>{children}</Text>
     </View>
   );
 }
 
 /** Screen header: typewriter eyebrow, serif title, short brick rule (V2). */
-export function Title({ children, eyebrow }: { children: ReactNode; eyebrow?: string }) {
+export function Title({ children, eyebrow, right }: { children: ReactNode; eyebrow?: string; right?: ReactNode }) {
+  const s = useStyles();
   return (
     <View style={{ gap: 4 }}>
       {eyebrow ? <Label>{eyebrow}</Label> : null}
-      <Text style={styles.title}>{children}</Text>
-      <View style={styles.rule} />
+      <View style={{ flexDirection: 'row', alignItems: 'flex-end' }}>
+        <Text style={[s.title, { flex: 1 }]} accessibilityRole="header">
+          {children}
+        </Text>
+        {right}
+      </View>
+      <View style={s.rule} />
     </View>
   );
 }
 
 export function H({ children }: { children: ReactNode }) {
-  return <Text style={styles.h}>{children}</Text>;
+  const s = useStyles();
+  return (
+    <Text style={s.h} accessibilityRole="header">
+      {children}
+    </Text>
+  );
 }
 
-export function P({ children, dim }: { children: ReactNode; dim?: boolean }) {
-  return <Text style={[styles.p, dim && { color: C.dim }]}>{children}</Text>;
+export function P({ children, dim, style }: { children: ReactNode; dim?: boolean; style?: StyleProp<TextStyle> }) {
+  const c = useTheme();
+  const s = useStyles();
+  return <Text style={[s.p, dim && { color: c.dim }, style]}>{children}</Text>;
 }
 
 /** Small typewriter caps label. */
-export function Label({ children, color, style }: { children: ReactNode; color?: string; style?: TextStyle }) {
-  return <Text style={[styles.label, color ? { color } : null, style]}>{children}</Text>;
+export function Label({
+  children,
+  color,
+  style,
+  numberOfLines,
+}: {
+  children: ReactNode;
+  color?: string;
+  style?: StyleProp<TextStyle>;
+  numberOfLines?: number;
+}) {
+  const s = useStyles();
+  return (
+    <Text style={[s.label, color ? { color } : null, style]} numberOfLines={numberOfLines}>
+      {children}
+    </Text>
+  );
 }
 
-export function Row({ children, style }: { children: ReactNode; style?: ViewStyle }) {
-  return <View style={[styles.row, style]}>{children}</View>;
+export function Row({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
+  const s = useStyles();
+  return <View style={[s.row, style]}>{children}</View>;
 }
 
 export function Divider() {
-  return <View style={styles.divider} />;
+  const s = useStyles();
+  return <View style={s.divider} />;
 }
 
 /** Underlined tabs, as in the designs' ghost-mode switcher. */
@@ -205,8 +325,9 @@ export function Segmented<T extends string>({
   options: { value: T; label: string }[];
   onChange: (v: T) => void;
 }) {
+  const s = useStyles();
   return (
-    <View style={styles.segmented}>
+    <View style={s.segmented} accessibilityRole="tablist">
       {options.map((o) => {
         const on = o.value === value;
         return (
@@ -215,8 +336,10 @@ export function Segmented<T extends string>({
             accessibilityRole="tab"
             accessibilityState={{ selected: on }}
             onPress={() => onChange(o.value)}
-            style={[styles.segment, on && styles.segmentOn]}>
-            <Text style={[styles.segmentText, on && { color: C.accent }]}>{o.label.toUpperCase()}</Text>
+            style={[s.segment, on && s.segmentOn]}>
+            <Text style={[s.segmentText, on && s.segmentTextOn]} numberOfLines={1} adjustsFontSizeToFit>
+              {o.label.toUpperCase()}
+            </Text>
           </Pressable>
         );
       })}
@@ -224,56 +347,117 @@ export function Segmented<T extends string>({
   );
 }
 
-export const inputStyle: TextStyle = {
-  backgroundColor: C.panel,
-  color: C.text,
-  borderRadius: 6,
-  borderWidth: 1,
-  borderColor: C.line,
-  paddingHorizontal: 14,
-  minHeight: 48,
-  fontSize: 16,
-  fontFamily: F.mono,
-};
+/** Pill chip for filters and categories. */
+export function Chip({ label, on, onPress }: { label: string; on?: boolean; onPress?: () => void }) {
+  const s = useStyles();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected: !!on }}
+      onPress={onPress}
+      style={[s.chip, on && s.chipOn]}>
+      <Text style={[s.chipText, on && s.chipTextOn]}>{label}</Text>
+    </Pressable>
+  );
+}
 
-const styles = StyleSheet.create({
+/** A settings row with a label and a control on the right. */
+export function SettingRow({ label, note, children }: { label: string; note?: string; children?: ReactNode }) {
+  const s = useStyles();
+  return (
+    <View style={s.settingRow}>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={s.settingLabel}>{label}</Text>
+        {note ? <Label>{note}</Label> : null}
+      </View>
+      {children}
+    </View>
+  );
+}
+
+export function Toggle({ value, onChange, label }: { value: boolean; onChange: (v: boolean) => void; label: string }) {
+  const c = useTheme();
+  return (
+    <Switch
+      accessibilityLabel={label}
+      value={value}
+      onValueChange={onChange}
+      trackColor={{ true: c.accent, false: c.line }}
+      thumbColor={c.panel}
+    />
+  );
+}
+
+/** Fades content in once, for screens that load data. */
+export function FadeIn({ children }: { children: ReactNode }) {
+  const o = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(o, { toValue: 1, duration: 200, useNativeDriver: true }).start();
+  }, [o]);
+  return <Animated.View style={{ opacity: o, flex: 1 }}>{children}</Animated.View>;
+}
+
+export const useInputStyle = makeStyles((c) => ({
+  input: {
+    backgroundColor: c.panel,
+    color: c.text,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: c.line,
+    paddingHorizontal: 14,
+    minHeight: 48,
+    fontSize: 16,
+    fontFamily: F.mono,
+  },
+}));
+
+const useStyles = makeStyles((c) => ({
   button: {
     minHeight: 52,
     paddingHorizontal: 18,
+    paddingVertical: 8,
     borderRadius: 6,
     alignItems: 'center',
     justifyContent: 'center',
   },
   buttonText: { fontFamily: F.monoBold, fontSize: 15, letterSpacing: 1.2 },
+  buttonSub: { fontFamily: F.mono, fontSize: 11, opacity: 0.85, marginTop: 2 },
+  holdFill: { position: 'absolute', left: 0, top: 0, bottom: 0 },
   stat: { flex: 1, alignItems: 'center' },
-  statValue: { color: C.text, fontFamily: F.display, fontSize: 30, lineHeight: 38, fontVariant: ['tabular-nums'] },
-  panel: {
-    backgroundColor: C.panel,
-    borderRadius: 10,
+  statValue: { color: c.text, fontFamily: F.display, fontSize: 30, lineHeight: 38, fontVariant: ['tabular-nums'] },
+  tile: {
+    flex: 1,
+    backgroundColor: c.panel,
+    borderRadius: 8,
     borderWidth: 1,
-    borderColor: C.line,
-    padding: 16,
-    gap: 12,
+    borderColor: c.line,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    gap: 2,
   },
+  tileValue: { color: c.text, fontFamily: F.display, fontSize: 24, lineHeight: 30, fontVariant: ['tabular-nums'] },
+  bar: { height: 8, borderRadius: 4, backgroundColor: c.panelHi, overflow: 'hidden' },
+  barFill: { height: 8, borderRadius: 4 },
+  panel: { backgroundColor: c.panel, borderRadius: 10, borderWidth: 1, borderColor: c.line, padding: 16, gap: 12 },
   ticket: {
     flexDirection: 'row',
-    backgroundColor: C.panel,
+    backgroundColor: c.panel,
     borderRadius: 6,
     borderWidth: 1,
-    borderColor: C.line,
+    borderColor: c.line,
     overflow: 'hidden',
   },
   ticketBody: { flex: 1, padding: 14, gap: 4 },
   stub: {
     width: 34,
     borderLeftWidth: 1.5,
-    borderLeftColor: C.line,
+    borderLeftColor: c.line,
     borderStyle: 'dashed',
     alignItems: 'center',
     justifyContent: 'center',
   },
   serial: {
-    color: C.brick,
+    color: c.brick,
     fontFamily: F.mono,
     fontSize: 11,
     letterSpacing: 1,
@@ -290,23 +474,60 @@ const styles = StyleSheet.create({
     transform: [{ rotate: '-2deg' }],
   },
   stampText: { fontFamily: F.displayBold, fontSize: 22, letterSpacing: 1, textAlign: 'center' },
-  title: { color: C.accent, fontFamily: F.serif, fontSize: 34, lineHeight: 40 },
-  rule: { width: 28, height: 2, backgroundColor: C.brick, marginTop: 6 },
-  h: { color: C.accent, fontFamily: F.serif, fontSize: 22, lineHeight: 28 },
-  p: { color: C.text, fontFamily: F.body, fontSize: 16, lineHeight: 22 },
-  label: { color: C.dim, fontFamily: F.mono, fontSize: 11, letterSpacing: 1.2, textTransform: 'uppercase' },
+  title: { color: c.accentInk, fontFamily: F.serif, fontSize: 34, lineHeight: 40 },
+  rule: { width: 28, height: 2, backgroundColor: c.brick, marginTop: 6 },
+  h: { color: c.accentInk, fontFamily: F.serif, fontSize: 22, lineHeight: 28 },
+  p: { color: c.text, fontFamily: F.body, fontSize: 16, lineHeight: 22 },
+  label: { color: c.dim, fontFamily: F.mono, fontSize: 11, letterSpacing: 1.2, textTransform: 'uppercase' },
   row: { flexDirection: 'row', gap: 10, alignItems: 'center' },
-  divider: { height: 1, backgroundColor: C.line },
-  segmented: { flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: C.line },
+  divider: { height: 1, backgroundColor: c.line },
+  segmented: { flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: c.line },
   segment: {
     flex: 1,
     minHeight: 44,
+    paddingHorizontal: 4,
     alignItems: 'center',
     justifyContent: 'center',
     borderBottomWidth: 2,
     borderBottomColor: 'transparent',
     marginBottom: -1,
   },
-  segmentOn: { borderBottomColor: C.accent },
-  segmentText: { color: C.dim, fontFamily: F.monoBold, fontSize: 12, letterSpacing: 1 },
-});
+  segmentOn: { borderBottomColor: c.accentInk },
+  segmentText: { color: c.dim, fontFamily: F.monoBold, fontSize: 12, letterSpacing: 1 },
+  segmentTextOn: { color: c.accentInk },
+  chip: {
+    minHeight: 36,
+    paddingHorizontal: 14,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: c.line,
+    backgroundColor: c.panel,
+    justifyContent: 'center',
+  },
+  chipOn: { backgroundColor: c.accent, borderColor: c.accent },
+  chipText: { color: c.text, fontFamily: F.mono, fontSize: 13 },
+  chipTextOn: { color: c.onAccent },
+  settingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: 52,
+    borderTopWidth: 1,
+    borderTopColor: c.line,
+    paddingVertical: 6,
+  },
+  settingLabel: { color: c.text, fontFamily: F.body, fontSize: 17 },
+}));
+
+/** @deprecated use useInputStyle() for theme-aware inputs. */
+export const inputStyle: TextStyle = {
+  backgroundColor: light.panel,
+  color: light.text,
+  borderRadius: 6,
+  borderWidth: 1,
+  borderColor: light.line,
+  paddingHorizontal: 14,
+  minHeight: 48,
+  fontSize: 16,
+  fontFamily: F.mono,
+};

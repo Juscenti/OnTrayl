@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 
-import { addZone, deleteZone, listZones, type PrivacyZone } from './db';
+import { addZone, deleteZone, listZones } from '@/db/zones';
+import type { PrivacyZone } from '@/db/types';
 import { haversine, type LatLng } from './geo';
 
 export const DEFAULT_ZONE_RADIUS_M = 200;

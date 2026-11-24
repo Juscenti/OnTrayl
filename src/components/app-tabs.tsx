@@ -1,14 +1,15 @@
 import { NativeTabs } from 'expo-router/native-tabs';
 
-import { C } from './kit';
+import { useTheme } from '@/theme';
 
 export default function AppTabs() {
+  const c = useTheme();
   return (
     <NativeTabs
-      backgroundColor={C.panel}
-      indicatorColor={C.accentSoft}
-      iconColor={{ default: C.dim, selected: C.accent }}
-      labelStyle={{ default: { color: C.dim }, selected: { color: C.accent } }}>
+      backgroundColor={c.panel}
+      indicatorColor={c.accentSoft}
+      iconColor={{ default: c.dim, selected: c.accentInk }}
+      labelStyle={{ default: { color: c.dim }, selected: { color: c.accentInk } }}>
       <NativeTabs.Trigger name="index">
         <NativeTabs.Trigger.Label>Run</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="figure.run" md="directions_run" />

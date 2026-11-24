@@ -1,170 +1,144 @@
-import type { Session } from '@supabase/supabase-js';
 import * as Location from 'expo-location';
 import { useEffect, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Button, C, F, H, inputStyle, Label, P, Panel, Row, Segmented, Title } from '@/components/kit';
+import { AccountPanel } from '@/components/account-panel';
+import { DevPanel } from '@/components/dev-panel';
+import { Button, H, Label, P, Panel, Segmented, SettingRow, Title, Toggle } from '@/components/kit';
+import { clearAllData } from '@/db';
+import type { GoalType, Theme, Units, WeekStart } from '@/db/types';
 import { DEFAULT_ZONE_RADIUS_M, usePrivacyZones } from '@/lib/privacy';
-import { supabase } from '@/lib/supabase';
-import { syncAll } from '@/lib/sync';
+import { hm, M_PER_MI } from '@/lib/units';
+import { useSettings } from '@/store/settings';
+import { F, makeStyles, useTheme } from '@/theme';
 
-export default function ProfileScreen() {
+/** You tab: settings live here and only here. */
+export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
+  const s = useStyles();
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={{ paddingTop: insets.top + 12, paddingBottom: 40, gap: 16 }}>
-      <Title eyebrow="Your running passport">You</Title>
-      <Account />
+    <ScrollView style={s.screen} contentContainerStyle={[s.content, { paddingTop: insets.top + 12 }]}>
+      <Title eyebrow="Settings">You</Title>
+      <AccountPanel />
+      <Appearance />
+      <Training />
       <Zones />
+      <Panel>
+        <H>Safety contact</H>
+        {/* TODO(safety): share a live-location link with up to 3 contacts when a run starts (rule 10). */}
+        <P dim>Share a live link with someone you trust when you start a run. Coming soon, and always free.</P>
+      </Panel>
+      {__DEV__ ? <DevPanel onClear={confirmClear} /> : null}
     </ScrollView>
   );
 }
 
-function Account() {
-  const [session, setSession] = useState<Session | null>(null);
-  const [mode, setMode] = useState<'in' | 'up'>('in');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [username, setUsername] = useState('');
-  const [busy, setBusy] = useState(false);
+function confirmClear() {
+  Alert.alert('Clear all data?', 'Deletes every run, route, pin and notification on this phone.', [
+    { text: 'Cancel', style: 'cancel' },
+    { text: 'Clear', style: 'destructive', onPress: () => clearAllData() },
+  ]);
+}
 
-  useEffect(() => {
-    if (!supabase) return;
-    supabase.auth.getSession().then(({ data }) => setSession(data.session));
-    const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
-    return () => data.subscription.unsubscribe();
-  }, []);
-
-  useEffect(() => {
-    if (!supabase || !session) return;
-    supabase
-      .from('profiles')
-      .select('username')
-      .eq('id', session.user.id)
-      .single()
-      .then(({ data }) => setUsername(data?.username ?? ''));
-  }, [session]);
-
-  if (!supabase) {
-    return (
-      <Panel>
-        <H>Account</H>
-        <P dim>
-          Accounts and sync turn on once the Supabase backend exists. Add EXPO_PUBLIC_SUPABASE_URL and
-          EXPO_PUBLIC_SUPABASE_KEY to .env.local. Until then everything is saved on this phone only.
-        </P>
-      </Panel>
-    );
-  }
-  const sb = supabase;
-
-  async function submit() {
-    setBusy(true);
-    const { error } =
-      mode === 'in'
-        ? await sb.auth.signInWithPassword({ email: email.trim(), password })
-        : await sb.auth.signUp({ email: email.trim(), password });
-    setBusy(false);
-    if (error) Alert.alert(mode === 'in' ? 'Sign in failed' : 'Sign up failed', error.message);
-    else if (mode === 'up') Alert.alert('Check your email', 'Confirm your address, then sign in.');
-  }
-
-  async function saveUsername() {
-    if (!session) return;
-    const { error } = await sb.from('profiles').update({ username: username.trim() || null }).eq('id', session.user.id);
-    Alert.alert(error ? 'Could not save' : 'Saved', error?.message);
-  }
-
-  async function sync() {
-    setBusy(true);
-    try {
-      const r = await syncAll();
-      Alert.alert(
-        'Synced',
-        `${r.runs} runs and ${r.clips} clips uploaded.` +
-          (r.skippedClips ? ` ${r.skippedClips} clips inside privacy zones stayed on this phone.` : ''),
-      );
-    } catch (e) {
-      Alert.alert('Sync failed', e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (session) {
-    return (
-      <Panel>
-        <H>Account</H>
-        <Label>{session.user.email}</Label>
-        <TextInput
-          value={username}
-          onChangeText={setUsername}
-          placeholder="Username"
-          placeholderTextColor={C.dim}
-          autoCapitalize="none"
-          style={styles.input}
-          accessibilityLabel="Username"
-        />
-        <Row>
-          <Button title="Save name" kind="secondary" onPress={saveUsername} style={{ flex: 1 }} />
-          <Button title="Sync now" onPress={sync} busy={busy} style={{ flex: 1 }} />
-        </Row>
-        <Button title="Sign out" kind="secondary" onPress={() => sb.auth.signOut()} />
-      </Panel>
-    );
-  }
-
+function Appearance() {
+  const { theme, units, set } = useSettings();
   return (
     <Panel>
-      <H>Account</H>
-      <Segmented
-        value={mode}
-        onChange={setMode}
+      <H>Appearance</H>
+      <Segmented<Theme>
+        value={theme}
+        onChange={(v) => set({ theme: v })}
         options={[
-          { value: 'in', label: 'Sign in' },
-          { value: 'up', label: 'Create account' },
+          { value: 'system', label: 'System' },
+          { value: 'light', label: 'Light' },
+          { value: 'dark', label: 'Dark' },
         ]}
       />
-      <TextInput
-        value={email}
-        onChangeText={setEmail}
-        placeholder="Email"
-        placeholderTextColor={C.dim}
-        autoCapitalize="none"
-        keyboardType="email-address"
-        autoComplete="email"
-        style={styles.input}
-        accessibilityLabel="Email"
-      />
-      <TextInput
-        value={password}
-        onChangeText={setPassword}
-        placeholder="Password"
-        placeholderTextColor={C.dim}
-        secureTextEntry
-        autoComplete={mode === 'in' ? 'current-password' : 'new-password'}
-        style={styles.input}
-        accessibilityLabel="Password"
-      />
-      <Button
-        title={mode === 'in' ? 'Sign in' : 'Create account'}
-        onPress={submit}
-        busy={busy}
-        disabled={!email || password.length < 6}
+      <Label>Units</Label>
+      <Segmented<Units>
+        value={units}
+        onChange={(v) => set({ units: v })}
+        options={[
+          { value: 'km', label: 'Kilometres' },
+          { value: 'mi', label: 'Miles' },
+        ]}
       />
     </Panel>
   );
 }
 
-const RADII = [100, 200, 400];
+const TIME_STEP = 30 * 60; // 30 min
+function Training() {
+  const { goal_type, goal_value, units, week_start, auto_pause, set } = useSettings();
+  const distStep = units === 'mi' ? M_PER_MI * 5 : 5000;
+  const step = goal_type === 'time' ? TIME_STEP : distStep;
+  const shown =
+    goal_type === 'time'
+      ? hm(goal_value)
+      : `${Math.round(goal_value / (units === 'mi' ? M_PER_MI : 1000))} ${units === 'mi' ? 'mi' : 'km'}`;
 
+  function setType(t: GoalType) {
+    if (t === goal_type) return;
+    // Sensible defaults when switching: 4 h, or 25 km / 15 mi.
+    set({ goal_type: t, goal_value: t === 'time' ? 4 * 3600 : units === 'mi' ? 15 * M_PER_MI : 25000 });
+  }
+
+  return (
+    <Panel>
+      <H>Weekly goal</H>
+      <Segmented<GoalType>
+        value={goal_type}
+        onChange={setType}
+        options={[
+          { value: 'time', label: 'Time' },
+          { value: 'distance', label: 'Distance' },
+        ]}
+      />
+      <Stepper
+        value={shown}
+        onMinus={() => set({ goal_value: Math.max(step, goal_value - step) })}
+        onPlus={() => set({ goal_value: goal_value + step })}
+      />
+      <Label>Week starts on</Label>
+      <Segmented<WeekStart>
+        value={week_start}
+        onChange={(v) => set({ week_start: v })}
+        options={[
+          { value: 'mon', label: 'Monday' },
+          { value: 'sun', label: 'Sunday' },
+        ]}
+      />
+      <SettingRow label="Auto-pause" note="Pauses after ~5 s standing still">
+        <Toggle label="Auto-pause" value={auto_pause} onChange={(v) => set({ auto_pause: v })} />
+      </SettingRow>
+    </Panel>
+  );
+}
+
+function Stepper({ value, onMinus, onPlus }: { value: string; onMinus: () => void; onPlus: () => void }) {
+  const s = useStyles();
+  return (
+    <View style={s.stepper}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Decrease goal" onPress={onMinus} style={s.stepBtn}>
+        <Text style={s.stepSign}>−</Text>
+      </Pressable>
+      <Text style={s.stepValue} accessibilityLiveRegion="polite">
+        {value}
+      </Text>
+      <Pressable accessibilityRole="button" accessibilityLabel="Increase goal" onPress={onPlus} style={s.stepBtn}>
+        <Text style={s.stepSign}>+</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+const RADII = [100, 200, 400];
 function Zones() {
+  const c = useTheme();
   const { zones, refresh, add, remove } = usePrivacyZones();
   const [radius, setRadius] = useState(String(DEFAULT_ZONE_RADIUS_M));
   const [busy, setBusy] = useState(false);
-
   useEffect(() => {
     refresh();
   }, [refresh]);
@@ -176,7 +150,7 @@ function Zones() {
       if (status !== 'granted') return;
       const l = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
       await add({
-        name: zones.length === 0 ? 'Home' : `Zone ${zones.length + 1}`,
+        name: zones.length === 0 ? 'Home' : zones.length === 1 ? 'Work' : `Zone ${zones.length + 1}`,
         lat: l.coords.latitude,
         lng: l.coords.longitude,
         radius_m: Number(radius),
@@ -189,39 +163,33 @@ function Zones() {
   return (
     <Panel>
       <H>Privacy zones</H>
-      <P dim>
-        Parts of a run inside a zone never leave your phone, and clips recorded there aren’t shared. Add one
-        while standing at home or work.
-      </P>
+      <P dim>Runs starting or ending inside a zone are trimmed before anything is shared. Add home and work.</P>
       {zones.map((z) => (
-        <View key={z.id} style={styles.zone}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.zoneName}>{z.name}</Text>
-            <Label>{Math.round(z.radius_m)} m radius · trimmed from shares</Label>
-          </View>
-          <Button title="Remove" kind="secondary" onPress={() => remove(z.id)} />
-        </View>
+        <SettingRow key={z.id} label={z.name} note={`${Math.round(z.radius_m)} m radius`}>
+          <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${z.name}`} onPress={() => remove(z.id)} hitSlop={8}>
+            <Label color={c.brick}>Remove</Label>
+          </Pressable>
+        </SettingRow>
       ))}
-      <Segmented
-        value={radius}
-        onChange={setRadius}
-        options={RADII.map((r) => ({ value: String(r), label: `${r} m` }))}
-      />
-      <Button title="Add a zone where I am" onPress={addHere} busy={busy} />
+      <Segmented value={radius} onChange={setRadius} options={RADII.map((r) => ({ value: String(r), label: `${r} m` }))} />
+      <Button title="Add a zone where I am" kind="secondary" onPress={addHere} busy={busy} />
     </Panel>
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: C.bg, paddingHorizontal: 16 },
-  input: inputStyle,
-  zone: {
-    flexDirection: 'row',
+const useStyles = makeStyles((c) => ({
+  screen: { flex: 1, backgroundColor: c.bg },
+  content: { paddingHorizontal: 16, paddingBottom: 40, gap: 16 },
+  stepper: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  stepBtn: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    borderWidth: 1.5,
+    borderColor: c.accentInk,
     alignItems: 'center',
-    gap: 12,
-    borderTopWidth: 1,
-    borderTopColor: C.line,
-    paddingTop: 12,
+    justifyContent: 'center',
   },
-  zoneName: { color: C.accent, fontFamily: F.serif, fontSize: 18 },
-});
+  stepSign: { color: c.accentInk, fontFamily: F.display, fontSize: 26, lineHeight: 30 },
+  stepValue: { color: c.text, fontFamily: F.displayBold, fontSize: 34, lineHeight: 42 },
+}));
