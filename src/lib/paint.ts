@@ -13,8 +13,29 @@ export type PaintShape = {
   dots: { cx: number; cy: number; r: number }[];
   /** Brush texture lines inside the body: light and dark. */
   texture: { d: string; width: number; light: boolean; opacity: number }[];
+  /** A trail of footprints across the swatch, pointing the way they walk (degrees, 0 = up). */
+  steps: { x: number; y: number; angle: number; left: boolean }[];
   pad: number;
 };
+
+/** Footprint parts in local coordinates, pointing up, about 5×10 px. */
+export const FOOT = {
+  sole: { cx: 0, cy: -1.2, rx: 1.9, ry: 2.7 },
+  heel: { cx: 0.15, cy: 3.1, rx: 1.4, ry: 1.65 },
+  toes: [
+    { cx: -1.45, cy: -4.8, r: 0.62 },
+    { cx: -0.4, cy: -5.4, r: 0.7 },
+    { cx: 0.75, cy: -5.25, r: 0.62 },
+    { cx: 1.65, cy: -4.65, r: 0.52 },
+  ],
+};
+
+/** Mix a #RRGGBB colour toward black: the footprint ink is a darker shade of the paint. */
+export function darken(hex: string, amount = 0.28) {
+  const n = parseInt(hex.replace('#', '').slice(0, 6), 16);
+  const ch = (v: number) => Math.round(v * (1 - amount)).toString(16).padStart(2, '0');
+  return `#${ch((n >> 16) & 255)}${ch((n >> 8) & 255)}${ch(n & 255)}`;
+}
 
 export const PAINT_PAD = 22;
 
@@ -130,7 +151,29 @@ export function paintShape(seed: string, w: number, h: number): PaintShape {
     });
   }
 
-  return { body, streaks, dots, texture, pad };
+  // Footsteps: a short trail walking in from one end along the bottom band of the paint,
+  // clear of the centred label. Alternating left and right feet either side of the line.
+  const steps: PaintShape['steps'] = [];
+  const dir = r() < 0.5 ? 1 : -1; // walking left→right or right→left
+  const stride = rand(11, 13);
+  const count = Math.max(4, Math.min(9, Math.round((w * rand(0.32, 0.5)) / stride)));
+  const bandY = y1 - Math.max(7, h * 0.16);
+  const phase = rand(0, Math.PI * 2);
+  const startX = dir > 0 ? x0 + endR * 0.5 + rand(0, 10) : x1 - endR * 0.5 - rand(0, 10);
+  for (let i = 0; i < count; i++) {
+    const x = startX + dir * i * stride;
+    const wobbleY = 1.6 * Math.sin(i * 0.9 + phase);
+    const left = i % 2 === 0;
+    const side = (left ? -1 : 1) * 2.4 * dir; // left foot on the walker's left
+    steps.push({
+      x: f(x),
+      y: f(bandY + wobbleY + side),
+      angle: f(dir * 90 + rand(-8, 8) + (left ? -4 : 4)),
+      left,
+    });
+  }
+
+  return { body, streaks, dots, texture, steps, pad };
 }
 
 /** A ragged semicircular end cap with occasional bristle spikes. */

@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { TurboModuleRegistry, View, type DimensionValue, type StyleProp, type ViewStyle } from 'react-native';
 
-import { paintShape } from '@/lib/paint';
+import { darken, FOOT, paintShape } from '@/lib/paint';
 
 type SvgModule = typeof import('react-native-svg');
 /**
@@ -40,7 +40,8 @@ type SplotchProps = {
 function PaintSwatch({ color, seed, children, style, bodyStyle, droplets = true, svg: S }: SplotchProps & { svg: SvgModule }) {
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const shape = useMemo(() => (size ? paintShape(seed, size.w, size.h) : null), [seed, size]);
-  const { default: Svg, Path, Circle } = S;
+  const { default: Svg, Path, Circle, Ellipse, G } = S;
+  const foot = darken(color);
   return (
     <View
       style={style}
@@ -59,6 +60,16 @@ function PaintSwatch({ color, seed, children, style, bodyStyle, droplets = true,
           ))}
           <Path d={shape.body} fill={color} />
           {droplets && shape.dots.map((d, i) => <Circle key={`d${i}`} cx={d.cx} cy={d.cy} r={d.r} fill={color} />)}
+          {/* Footsteps in a darker shade of the paint, walking along the bottom. */}
+          {shape.steps.map((st, i) => (
+            <G key={`f${i}`} transform={`translate(${st.x} ${st.y}) rotate(${st.angle}) scale(${st.left ? -1 : 1} 1)`} fill={foot}>
+              <Ellipse cx={FOOT.sole.cx} cy={FOOT.sole.cy} rx={FOOT.sole.rx} ry={FOOT.sole.ry} />
+              <Ellipse cx={FOOT.heel.cx} cy={FOOT.heel.cy} rx={FOOT.heel.rx} ry={FOOT.heel.ry} />
+              {FOOT.toes.map((t, j) => (
+                <Circle key={j} cx={t.cx} cy={t.cy} r={t.r} />
+              ))}
+            </G>
+          ))}
           {shape.texture.map((k, i) => (
             <Path
               key={`t${i}`}
