@@ -67,6 +67,15 @@
           "isAndroidForegroundServiceEnabled": true,
           "isIosBackgroundLocationEnabled": true
         }
+      ],
+      "expo-localization",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Trayl uses the camera to pin a photo to where you are.",
+          "photosPermission": "Trayl lets you pin a photo from your library to where you are.",
+          "microphonePermission": false
+        }
       ]
     ],
     "experiments": {

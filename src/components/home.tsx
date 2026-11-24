@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { listRoutes, listRuns, type Route, type Run } from '@/lib/db';
 import { formatDistance, formatDuration, haversine, type LatLng } from '@/lib/geo';
 import { useSoundmarks } from '@/lib/soundmarks';
-import { GOAL_OPTIONS, getWeeklyGoalKm, relativeTime, setWeeklyGoalKm, streak, thisWeek } from '@/lib/stats';
+import { GOAL_OPTIONS, getWeeklyGoalKm, relativeTime, setWeeklyGoalKm, streak, thisWeek } from '@/lib/stats-legacy';
 import { ensurePermissions } from '@/lib/tracking';
 import { useRunStore } from '@/store/run-store';
 

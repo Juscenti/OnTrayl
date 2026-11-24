@@ -3,6 +3,8 @@ export type LatLng = { lat: number; lng: number };
 export type TrackPoint = LatLng & {
   t: number; // epoch ms
   elapsedMs: number; // active (unpaused) time since run start
+  /** Segment number; increments after each pause so the gap isn't counted or drawn. */
+  seg?: number;
   accuracy: number | null;
   speed: number | null;
   alt: number | null;
@@ -39,12 +41,24 @@ export function acceptFix(prev: TrackPoint | null, next: TrackPoint): boolean {
 }
 
 /** Cumulative distance (m) at each point. */
-export function cumulative(points: LatLng[]): number[] {
+export function cumulative(points: (LatLng & { seg?: number })[]): number[] {
   const out = new Array<number>(points.length);
   let total = 0;
   for (let i = 0; i < points.length; i++) {
-    if (i > 0) total += haversine(points[i - 1], points[i]);
+    // Distance only accumulates within a segment: the jump across a pause doesn't count.
+    if (i > 0 && (points[i].seg ?? 0) === (points[i - 1].seg ?? 0)) total += haversine(points[i - 1], points[i]);
     out[i] = total;
+  }
+  return out;
+}
+
+/** Split a track into continuous segments (one per stretch between pauses), for drawing. */
+export function segments<T extends LatLng & { seg?: number }>(points: T[]): T[][] {
+  const out: T[][] = [];
+  for (const p of points) {
+    const last = out[out.length - 1];
+    if (last && (last[last.length - 1].seg ?? 0) === (p.seg ?? 0)) last.push(p);
+    else out.push([p]);
   }
   return out;
 }

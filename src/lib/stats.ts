@@ -1,79 +1,119 @@
-import Storage from 'expo-sqlite/kv-store';
+/**
+ * Pure stat calculations for Home and Activities. No I/O, so they can be unit tested
+ * (see src/lib/__tests__/stats.test.ts).
+ */
 
-import type { Run } from './db';
+export type WeekStart = 'mon' | 'sun';
+export type GoalType = 'time' | 'distance';
 
-const GOAL_KEY = 'weekly_goal_km';
-export const GOAL_OPTIONS = [10, 15, 25, 40, 60];
+export type RunLike = {
+  started_at: number; // epoch ms
+  distance_m: number;
+  moving_time_s: number;
+};
 
-export function getWeeklyGoalKm(): number {
-  const v = Number(Storage.getItemSync(GOAL_KEY));
-  return v > 0 ? v : 25;
+const DAY = 86_400_000;
+const WEEK = 7 * DAY;
+
+/** Local midnight at the start of the week containing `t`. */
+export function weekStartOf(t: number, weekStart: WeekStart): number {
+  const d = new Date(t);
+  const midnight = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const offset = weekStart === 'mon' ? (midnight.getDay() + 6) % 7 : midnight.getDay();
+  midnight.setDate(midnight.getDate() - offset);
+  return midnight.getTime();
 }
 
-export function setWeeklyGoalKm(km: number) {
-  Storage.setItemSync(GOAL_KEY, String(km));
+/** Start of the following week. Uses calendar dates so DST changes don't shift it. */
+function nextWeek(start: number): number {
+  const d = new Date(start);
+  d.setDate(d.getDate() + 7);
+  return d.getTime();
 }
-
-/** Monday 00:00 of the current week, local time. */
-function weekStart(now = new Date()) {
-  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const offset = (d.getDay() + 6) % 7; // Monday = 0
-  d.setDate(d.getDate() - offset);
+function prevWeek(start: number): number {
+  const d = new Date(start);
+  d.setDate(d.getDate() - 7);
   return d.getTime();
 }
 
-export function thisWeek(runs: Pick<Run, 'started_at' | 'distance_m' | 'moving_ms' | 'status'>[]) {
-  const from = weekStart();
-  const week = runs.filter((r) => r.status === 'done' && r.started_at >= from);
+export type WeekStats = {
+  runs: number;
+  distanceM: number;
+  movingS: number;
+  /** Seconds per metre over the week, or null with no distance. */
+  avgPaceSPerM: number | null;
+  /** Mean moving seconds per run, or null with no runs. */
+  avgRunS: number | null;
+};
+
+export function statsBetween(runs: RunLike[], from: number, to: number): WeekStats {
+  const inRange = runs.filter((r) => r.started_at >= from && r.started_at < to);
+  const distanceM = inRange.reduce((a, r) => a + r.distance_m, 0);
+  const movingS = inRange.reduce((a, r) => a + r.moving_time_s, 0);
   return {
-    km: week.reduce((a, r) => a + r.distance_m, 0) / 1000,
-    runs: week.length,
-    ms: week.reduce((a, r) => a + r.moving_ms, 0),
+    runs: inRange.length,
+    distanceM,
+    movingS,
+    avgPaceSPerM: distanceM > 0 ? movingS / distanceM : null,
+    avgRunS: inRange.length ? movingS / inRange.length : null,
   };
 }
 
-const dayKey = (t: number) => {
-  const d = new Date(t);
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-};
-const DAY = 86_400_000;
+export function thisWeek(runs: RunLike[], weekStart: WeekStart, now = Date.now()): WeekStats {
+  const from = weekStartOf(now, weekStart);
+  return statsBetween(runs, from, nextWeek(from));
+}
+
+export type Goal = { goal_type: GoalType; goal_value: number };
+
+export function goalProgress(week: WeekStats, goal: Goal) {
+  const done = goal.goal_type === 'time' ? week.movingS : week.distanceM;
+  const target = Math.max(1, goal.goal_value);
+  return { done, target, pct: Math.min(1, done / target), met: done >= target, left: Math.max(0, target - done) };
+}
 
 /**
- * Days in a row with at least one run. The streak survives until the end of today,
- * so a run yesterday still counts as a live streak this morning.
+ * Weekly streak: consecutive weeks where the goal was met.
+ * The current week adds to the streak once met; an unfinished, unmet current week doesn't break it.
+ * Note: weeks are judged against today's goal (past goals aren't stored).
  */
-export function streak(runs: Pick<Run, 'started_at' | 'status'>[]) {
-  const days = [...new Set(runs.filter((r) => r.status === 'done').map((r) => dayKey(r.started_at)))].sort(
-    (a, b) => b - a,
-  );
-  // Best streak over all history.
+export function weeklyStreak(runs: RunLike[], goal: Goal, weekStart: WeekStart, now = Date.now()) {
+  const thisStart = weekStartOf(now, weekStart);
+  const met = (start: number) => goalProgress(statsBetween(runs, start, nextWeek(start)), goal).met;
+  const currentMet = met(thisStart);
+
+  let current = currentMet ? 1 : 0;
+  for (let w = prevWeek(thisStart); ; w = prevWeek(w)) {
+    if (!met(w)) break;
+    current++;
+  }
+
+  // Best: longest run of met weeks across all history (current week only if already met).
+  const earliest = runs.reduce((a, r) => Math.min(a, r.started_at), now);
   let best = 0;
   let run = 0;
-  for (let i = 0; i < days.length; i++) {
-    run = i > 0 && Math.round((days[i - 1] - days[i]) / DAY) === 1 ? run + 1 : 1;
+  for (let w = weekStartOf(earliest, weekStart); w <= thisStart; w = nextWeek(w)) {
+    if (w === thisStart && !currentMet) break;
+    run = met(w) ? run + 1 : 0;
     best = Math.max(best, run);
   }
-  // Current streak: must include today or yesterday.
-  const today = dayKey(Date.now());
-  let current = 0;
-  if (days.length && today - days[0] <= DAY) {
-    current = 1;
-    for (let i = 1; i < days.length && Math.round((days[i - 1] - days[i]) / DAY) === 1; i++) current++;
-  }
-  return { current, best, ranToday: days[0] === today };
+  return { current, best: Math.max(best, current), currentWeekMet: currentMet };
 }
 
-/** Five-bar tally marks for the streak, like V1: "卌 卌 |". */
-export function tally(n: number) {
-  const fives = Math.floor(Math.min(n, 30) / 5);
-  return [...Array(fives).fill('卌'), '|'.repeat(Math.min(n, 30) % 5)].filter(Boolean).join(' ');
+/** Whole days left in the current week, counting today (1 = today is the last day). */
+export function daysLeftInWeek(weekStart: WeekStart, now = Date.now()): number {
+  const end = nextWeek(weekStartOf(now, weekStart));
+  const d = new Date(now);
+  const today = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  return Math.round((end - today) / DAY);
 }
 
-export function relativeTime(t: number) {
-  const s = Math.max(0, (Date.now() - t) / 1000);
-  if (s < 60) return 'just now';
-  if (s < 3600) return `${Math.round(s / 60)}m ago`;
-  if (s < DAY / 1000) return `${Math.round(s / 3600)}h ago`;
-  const d = Math.round(s / 86400);
-  return d === 1 ? 'yesterday' : `${d}d ago`;
+/** Mean pace (s/m) of up to the last `n` runs, for the stranger pace band. */
+export function recentPace(runs: RunLike[], n = 10): number | null {
+  const recent = [...runs].sort((a, b) => b.started_at - a.started_at).slice(0, n);
+  const d = recent.reduce((a, r) => a + r.distance_m, 0);
+  const s = recent.reduce((a, r) => a + r.moving_time_s, 0);
+  return d > 0 ? s / d : null;
 }
+
+export { DAY, WEEK };
