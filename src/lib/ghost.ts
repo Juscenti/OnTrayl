@@ -1,0 +1,81 @@
+import { cumulative, type LatLng, type TrackPoint } from './geo';
+
+/** A saved run prepared for racing: positions indexed by active time and distance. */
+export type Ghost = {
+  runId: number;
+  points: TrackPoint[];
+  cum: number[]; // metres at each point
+  totalMs: number;
+  totalM: number;
+};
+
+export function makeGhost(runId: number, points: TrackPoint[]): Ghost | null {
+  if (points.length < 2) return null;
+  const cum = cumulative(points);
+  return {
+    runId,
+    points,
+    cum,
+    totalMs: points[points.length - 1].elapsedMs,
+    totalM: cum[cum.length - 1],
+  };
+}
+
+/** Index i such that arr[i] <= x < arr[i+1] (clamped). */
+function bracket(arr: number[], x: number) {
+  let lo = 0;
+  let hi = arr.length - 1;
+  if (x <= arr[0]) return 0;
+  if (x >= arr[hi]) return hi - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (arr[mid] <= x) lo = mid;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** Where the ghost was after `elapsedMs` of running. */
+export function ghostAt(g: Ghost, elapsedMs: number): { pos: LatLng; distance: number; finished: boolean } {
+  const times = g.points.map((p) => p.elapsedMs);
+  if (elapsedMs >= g.totalMs) {
+    const last = g.points[g.points.length - 1];
+    return { pos: last, distance: g.totalM, finished: true };
+  }
+  const i = bracket(times, elapsedMs);
+  const a = g.points[i];
+  const b = g.points[i + 1];
+  const f = (elapsedMs - a.elapsedMs) / (b.elapsedMs - a.elapsedMs || 1);
+  return {
+    pos: { lat: a.lat + (b.lat - a.lat) * f, lng: a.lng + (b.lng - a.lng) * f },
+    distance: g.cum[i] + (g.cum[i + 1] - g.cum[i]) * f,
+    finished: false,
+  };
+}
+
+/** Active ms the ghost needed to cover `metres` (null if it never got that far). */
+export function ghostTimeAt(g: Ghost, metres: number): number | null {
+  if (metres > g.totalM) return null;
+  const i = bracket(g.cum, metres);
+  const f = (metres - g.cum[i]) / (g.cum[i + 1] - g.cum[i] || 1);
+  return g.points[i].elapsedMs + (g.points[i + 1].elapsedMs - g.points[i].elapsedMs) * f;
+}
+
+/**
+ * Gap to the ghost. Positive = you're ahead.
+ * metres: how far ahead/behind on distance; seconds: time difference at your current distance.
+ */
+export function gap(g: Ghost, myElapsedMs: number, myMetres: number) {
+  const ghost = ghostAt(g, myElapsedMs);
+  const metres = myMetres - ghost.distance;
+  const ghostMs = ghostTimeAt(g, myMetres);
+  const seconds = ghostMs == null ? null : (ghostMs - myElapsedMs) / 1000;
+  return { metres, seconds, ghost };
+}
+
+export function describeGap(metres: number, seconds: number | null) {
+  const ahead = metres >= 0;
+  const m = Math.abs(Math.round(metres));
+  const s = seconds == null ? null : Math.abs(Math.round(seconds));
+  return `${m} m${s != null ? ` / ${s} s` : ''} ${ahead ? 'ahead' : 'behind'}`;
+}
