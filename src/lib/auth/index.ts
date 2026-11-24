@@ -21,6 +21,8 @@ type AuthState = {
   signUp: (email: string, password: string, name: string) => Promise<{ needsConfirm: boolean }>;
   logIn: (email: string, password: string) => Promise<void>;
   logOut: () => Promise<void>;
+  /** Re-read the current user (after email or name changes). */
+  refresh: () => Promise<void>;
 };
 
 let unsubscribe: (() => void) | null = null;
@@ -49,6 +51,9 @@ export const useAuth = create<AuthState>((set) => ({
   logOut: async () => {
     await authService().logOut();
     set({ user: null });
+  },
+  refresh: async () => {
+    set({ user: await authService().currentUser() });
   },
 }));
 

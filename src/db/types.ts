@@ -13,6 +13,21 @@ export type Settings = {
   auto_pause: boolean;
   mock_realtime: boolean;
   local_auth: boolean;
+  voice_cues: boolean;
+  haptics: boolean;
+  default_visibility: Visibility;
+  notify_goal: boolean;
+  notify_streak: boolean;
+  notify_partners: boolean;
+};
+
+export type Profile = {
+  user_id: string;
+  display_name: string | null;
+  nickname: string | null;
+  bio: string | null;
+  avatar_uri: string | null;
+  joined_at: number;
 };
 
 export type RunType = 'solo' | 'solo_race' | 'together_friend' | 'together_stranger';

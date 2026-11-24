@@ -1,18 +1,15 @@
 import { db } from './index';
 import type { Settings, Units } from './types';
 
-type Row = Omit<Settings, 'auto_pause' | 'mock_realtime' | 'local_auth'> & {
-  auto_pause: number;
-  mock_realtime: number;
-  local_auth: number;
-};
+const BOOLS = ['auto_pause', 'mock_realtime', 'local_auth', 'voice_cues', 'haptics', 'notify_goal', 'notify_streak', 'notify_partners'] as const;
+type BoolKey = (typeof BOOLS)[number];
+type Row = Omit<Settings, BoolKey> & Record<BoolKey, number>;
 
-const fromRow = (r: Row): Settings => ({
-  ...r,
-  auto_pause: !!r.auto_pause,
-  mock_realtime: !!r.mock_realtime,
-  local_auth: !!r.local_auth,
-});
+const fromRow = (r: Row): Settings => {
+  const out = { ...r } as unknown as Settings;
+  for (const k of BOOLS) (out as Record<BoolKey, boolean>)[k] = !!r[k];
+  return out;
+};
 
 /** Read settings synchronously (used at startup so the first frame has the right theme). */
 export function getSettings(defaultUnits: Units): Settings {

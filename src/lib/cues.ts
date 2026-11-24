@@ -1,6 +1,8 @@
 import { requireOptionalNativeModule } from 'expo';
 import { setAudioModeAsync } from 'expo-audio';
 
+import { useSettings } from '@/store/settings';
+
 // Spoken cues. expo-speech is a native module that only exists in dev builds made after it was
 // added. Check for it first: merely requiring expo-speech without it raises an uncaught error
 // in development, even inside try/catch.
@@ -44,7 +46,7 @@ export async function unduck() {
 
 export function say(text: string) {
   const s = getSpeech();
-  if (!s) return;
+  if (!s || !useSettings.getState().voice_cues) return;
   const done = () => {
     unduck();
   };

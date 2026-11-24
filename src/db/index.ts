@@ -116,6 +116,23 @@ const MIGRATIONS: string[] = [
   `ALTER TABLE runs ADD COLUMN seg INTEGER NOT NULL DEFAULT 0;`,
   // 3: weather when the run finished
   `ALTER TABLE runs ADD COLUMN weather_c REAL; ALTER TABLE runs ADD COLUMN weather_code INTEGER;`,
+  // 4: profile (per account on this phone) and more settings
+  `
+  CREATE TABLE profile (
+    user_id TEXT PRIMARY KEY,
+    display_name TEXT,
+    nickname TEXT,
+    bio TEXT,
+    avatar_uri TEXT,
+    joined_at INTEGER NOT NULL
+  );
+  ALTER TABLE settings ADD COLUMN voice_cues INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE settings ADD COLUMN haptics INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE settings ADD COLUMN default_visibility TEXT NOT NULL DEFAULT 'private';
+  ALTER TABLE settings ADD COLUMN notify_goal INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE settings ADD COLUMN notify_streak INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE settings ADD COLUMN notify_partners INTEGER NOT NULL DEFAULT 1;
+  `,
 ];
 
 // Connection pragmas: WAL can't be switched inside a transaction, and foreign keys are per connection.
@@ -139,6 +156,6 @@ migrate();
 export function clearAllData() {
   db.execSync(`
     DELETE FROM run_points; DELETE FROM pins; DELETE FROM runs; DELETE FROM routes;
-    DELETE FROM notifications; DELETE FROM friends; DELETE FROM privacy_zones;
+    DELETE FROM notifications; DELETE FROM friends; DELETE FROM privacy_zones; DELETE FROM profile;
   `);
 }

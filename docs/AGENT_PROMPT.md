@@ -172,8 +172,9 @@ Build them roughly in this order. Match the PDF page layouts, but working beats 
 - Bar chart: hours per week for the last 8 weeks, with a goal line.
 - Recent runs list, each tagged by type (Ghost race, Matchup, Live with pal, Solo) with distance, time, pace and the result line.
 
-### You tab — BUILT as Settings (settings live only here)
-Account (log out, sync), Appearance (System/Light/Dark, applies instantly), Units (km/mi, default from region), Weekly goal (type + amount), Week starts on, Auto-pause, Privacy zones (working), Safety contact (placeholder), Dev section (seed sample runs, clear data, mock realtime, local accounts). Later: PBs, layer stats and badges from PDF page 11.
+### You tab — BUILT as the profile ("running passport")
+Taped polaroid photo (or initials), name, nickname, bio (edit via `/profile-edit`), @handle, running since, partner count; totals (runs, distance, time, pace, longest, best streak); personal bests 1K/5K/10K/Half (fastest stretch inside any run); ghosts beaten, routes, pins dropped and found, runs together; running partners list.
+**Settings** live behind the gear (`/settings`): Display, Training, Audio & haptics, Notifications, Privacy (default pin visibility, privacy zones), Account & security (`/security`: change email/password, delete this phone's data, log out), Safety, About, Developer.
 
 ### Built since the original brief
 - Run Solo sheet: free run, or race a route (starred first) vs Best / Last / a specific run.

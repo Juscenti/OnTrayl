@@ -66,6 +66,35 @@ export const localAuth: AuthService = {
       return null;
     }
   },
+  async updateEmail(email) {
+    const cur = await this.currentUser();
+    if (!cur) throw new Error('Not logged in.');
+    const all = users();
+    const next = email.trim().toLowerCase();
+    if (all[next]) throw new Error('That email is already used on this phone.');
+    const u = { ...all[cur.email], email: next };
+    delete all[cur.email];
+    Storage.setItemSync(USERS, JSON.stringify({ ...all, [next]: u }));
+    setSession(pub(u));
+    return { needsConfirm: false };
+  },
+  async updatePassword(current, next) {
+    const cur = await this.currentUser();
+    if (!cur) throw new Error('Not logged in.');
+    const all = users();
+    const u = all[cur.email];
+    if (!u || u.hash !== hash(current)) throw new Error('Your current password is wrong.');
+    if (next.length < 6) throw new Error('Use at least 6 characters.');
+    Storage.setItemSync(USERS, JSON.stringify({ ...all, [cur.email]: { ...u, hash: hash(next) } }));
+  },
+  async updateProfile(meta) {
+    const cur = await this.currentUser();
+    if (!cur || meta.name === undefined) return;
+    const all = users();
+    const u = { ...all[cur.email], name: meta.name };
+    Storage.setItemSync(USERS, JSON.stringify({ ...all, [cur.email]: u }));
+    setSession(pub(u));
+  },
   onChange(cb) {
     listeners.add(cb);
     return () => {

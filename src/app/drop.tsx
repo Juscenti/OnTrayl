@@ -1,4 +1,3 @@
-import { requireOptionalNativeModule } from 'expo';
 import {
   RecordingPresets,
   requestRecordingPermissionsAsync,
@@ -14,17 +13,11 @@ import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, Tex
 import { Button, Chip, Label, P, Segmented, useInputStyle } from '@/components/kit';
 import { Taped } from '@/components/scrapbook';
 import type { PinType, Visibility } from '@/db/types';
+import { imagePicker } from '@/lib/image-picker';
 import { assertSpeedOk, CATEGORIES, currentPlace, MAX_CLIP_S, NOTE_MAX, SpeedGateError, usePins } from '@/lib/pins';
 import { useRunStore } from '@/store/run-store';
+import { useSettings } from '@/store/settings';
 import { F, makeStyles, useTheme } from '@/theme';
-
-type ImagePicker = typeof import('expo-image-picker');
-/** expo-image-picker is native; dev builds made before it was added don't have it. */
-function imagePicker(): ImagePicker | null {
-  if (!requireOptionalNativeModule('ExponentImagePicker')) return null;
-  // eslint-disable-next-line @typescript-eslint/no-require-imports -- must stay lazy (see above)
-  return require('expo-image-picker') as ImagePicker;
-}
 
 /**
  * Drop something here (brief §6): a sound (≤30 s), a photo or a short note, pinned to where you
@@ -39,7 +32,7 @@ export default function DropScreen() {
   const running = useRunStore((st) => st.run != null);
   const [type, setType] = useState<PinType>(params.type ?? 'sound');
   const [category, setCategory] = useState<string | null>(null);
-  const [visibility, setVisibility] = useState<Visibility>('private');
+  const [visibility, setVisibility] = useState<Visibility>(useSettings.getState().default_visibility);
   const [note, setNote] = useState('');
   const [photo, setPhoto] = useState<string | null>(null);
   const [clip, setClip] = useState<{ uri: string; durationS: number } | null>(null);

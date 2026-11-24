@@ -1,10 +1,13 @@
 import * as Haptics from 'expo-haptics';
 
+import { useSettings } from '@/store/settings';
+
 /**
  * "Haptics do the talking" (research p.12): runners feel cues without looking.
  * expo-haptics loads its native module optionally, so on builds without it these just no-op.
  */
 const safe = (fn: () => Promise<void>) => {
+  if (!useSettings.getState().haptics) return;
   fn().catch(() => {});
 };
 
