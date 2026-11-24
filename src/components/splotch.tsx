@@ -1,20 +1,32 @@
-import { useMemo, type ReactNode } from 'react';
-import { View, type DimensionValue, type StyleProp, type ViewStyle } from 'react-native';
+import { useMemo, useState, type ReactNode } from 'react';
+import { TurboModuleRegistry, View, type DimensionValue, type StyleProp, type ViewStyle } from 'react-native';
+
+import { paintShape } from '@/lib/paint';
+
+type SvgModule = typeof import('react-native-svg');
+/**
+ * react-native-svg is native. Expo Go ships it; dev builds made before it was added don't, so
+ * check for its native module and fall back to the plain-View daub below.
+ */
+const svg: SvgModule | null = (() => {
+  try {
+    if (!TurboModuleRegistry.get('RNSVGSvgViewModule')) return null;
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- must stay lazy (see above)
+    return require('react-native-svg') as SvgModule;
+  } catch {
+    return null;
+  }
+})();
 
 /**
- * Paint-splotch shape (V1 flavour: V1's buttons are torn map scraps; ours are paint daubs).
- * An irregular rounded body, a few bulges that bleed past its edges, and a couple of spatter
- * droplets. Built from plain Views (no SVG) so it works in Expo Go and existing dev builds.
- * The shape is seeded from `seed` (usually the label), so a given button always looks the same.
+ * Rough paint swatch: ragged outline, bristle streaks dragged off the ends, spatter and faint
+ * brush texture, drawn with SVG behind the content. Seeded from `seed` so it never jitters.
  */
-export function Splotch({
-  color,
-  seed,
-  children,
-  style,
-  bodyStyle,
-  droplets = true,
-}: {
+export function Splotch(props: SplotchProps) {
+  return svg ? <PaintSwatch {...props} svg={svg} /> : <ViewSplotch {...props} />;
+}
+
+type SplotchProps = {
   color: string;
   seed: string;
   children?: ReactNode;
@@ -23,7 +35,59 @@ export function Splotch({
   /** Inner body (padding, alignment, overflow). */
   bodyStyle?: StyleProp<ViewStyle>;
   droplets?: boolean;
-}) {
+};
+
+function PaintSwatch({ color, seed, children, style, bodyStyle, droplets = true, svg: S }: SplotchProps & { svg: SvgModule }) {
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  const shape = useMemo(() => (size ? paintShape(seed, size.w, size.h) : null), [seed, size]);
+  const { default: Svg, Path, Circle } = S;
+  return (
+    <View
+      style={style}
+      onLayout={(e) => {
+        const { width, height } = e.nativeEvent.layout;
+        if (!size || Math.abs(size.w - width) > 1 || Math.abs(size.h - height) > 1) setSize({ w: width, h: height });
+      }}>
+      {shape && size ? (
+        <Svg
+          pointerEvents="none"
+          width={size.w + shape.pad * 2}
+          height={size.h + shape.pad * 2}
+          style={{ position: 'absolute', left: -shape.pad, top: -shape.pad }}>
+          {shape.streaks.map((k, i) => (
+            <Path key={`s${i}`} d={k.d} stroke={color} strokeWidth={k.width} strokeOpacity={k.opacity} strokeLinecap="round" fill="none" />
+          ))}
+          <Path d={shape.body} fill={color} />
+          {droplets && shape.dots.map((d, i) => <Circle key={`d${i}`} cx={d.cx} cy={d.cy} r={d.r} fill={color} />)}
+          {shape.texture.map((k, i) => (
+            <Path
+              key={`t${i}`}
+              d={k.d}
+              stroke={k.light ? '#FFFFFF' : '#000000'}
+              strokeOpacity={k.opacity}
+              strokeWidth={k.width}
+              strokeLinecap="round"
+              fill="none"
+            />
+          ))}
+        </Svg>
+      ) : null}
+      {/* Solid until measured, so there's no empty first frame. */}
+      <View style={[{ flex: 1, backgroundColor: shape ? 'transparent' : color, borderRadius: 10 }, bodyStyle]}>
+        {children}
+      </View>
+    </View>
+  );
+}
+
+/*
+ * Paint-splotch shape (V1 flavour: V1's buttons are torn map scraps; ours are paint daubs).
+ * An irregular rounded body, a few bulges that bleed past its edges, and a couple of spatter
+ * droplets. Built from plain Views (no SVG) so it works in Expo Go and existing dev builds.
+ * The shape is seeded from `seed` (usually the label), so a given button always looks the same.
+ */
+/** Fallback for builds without SVG: rounded daub with bulges and droplets. */
+function ViewSplotch({ color, seed, children, style, bodyStyle, droplets = true }: SplotchProps) {
   const shape = useMemo(() => makeShape(seed), [seed]);
   return (
     <View style={[{ transform: [{ rotate: `${shape.tilt}deg` }] }, style]}>
