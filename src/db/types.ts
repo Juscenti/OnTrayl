@@ -31,6 +31,7 @@ export type Run = {
   paused_at: number | null;
   paused_by: 'user' | 'auto' | null;
   paused_ms: number;
+  seg: number;
   race_offset_ms: number | null;
   race_offset_m: number | null;
   result: string | null;

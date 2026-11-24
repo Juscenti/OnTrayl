@@ -1,92 +1,147 @@
-import { Camera, MapView } from '@/components/mapbox';
-import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
+import { Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
-import { Button, C, F, H, inputStyle, Label, P, Panel, Row, Stamp, Stat } from '@/components/kit';
+import { Button, H, Label, P, Panel, Row, Stamp, Tile, useInputStyle } from '@/components/kit';
 import { MAP_STYLE, RouteLine } from '@/components/map-layers';
-import { deleteRun, getPoints, getRun, listRoutes, saveRoute, type Route, type Run } from '@/lib/db';
-import {
-  bounds,
-  formatDate,
-  formatDuration,
-  formatPace,
-  splits,
-  type TrackPoint,
-} from '@/lib/geo';
-import { useRunStore } from '@/store/run-store';
+import { Camera, MapView } from '@/components/mapbox';
+import { PinRow } from '@/components/pin-row';
+import { listPinsForRun } from '@/db/pins';
+import { createRoute, getRoute, refreshRouteStats, setStarred } from '@/db/routes';
+import { deleteRun, getPoints, getRun, setRunRoute } from '@/db/runs';
+import type { Pin, Route, Run } from '@/db/types';
+import { bounds, splits, type TrackPoint } from '@/lib/geo';
+import { makeRaceGhost } from '@/lib/ghost';
+import { shapeOf, simplify } from '@/lib/route-match';
+import { shortDateTime } from '@/lib/time';
+import { clock, dist, distNum, pace, paceUnit, unitLabel, unitMetres } from '@/lib/units';
+import { useSettings } from '@/store/settings';
+import { F, makeStyles, useTheme } from '@/theme';
 
-export default function RunDetail() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+/** Run summary (brief §4 / research p.10): instant result, stats, splits vs ghost, pins, route. */
+export default function RunSummary() {
+  const { id, how } = useLocalSearchParams<{ id: string; how?: string }>();
   const runId = Number(id);
+  const s = useStyles();
+  const c = useTheme();
+  const input = useInputStyle();
+  const units = useSettings((st) => st.units);
   const [run, setRun] = useState<Run | null>(null);
   const [points, setPoints] = useState<TrackPoint[]>([]);
-  const [ghostPoints, setGhostPoints] = useState<TrackPoint[]>([]);
+  const [ghostPts, setGhostPts] = useState<TrackPoint[]>([]);
+  const [ghostRun, setGhostRun] = useState<Run | null>(null);
   const [route, setRoute] = useState<Route | null>(null);
+  const [pins, setPins] = useState<Pin[]>([]);
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState('');
 
-  useEffect(() => {
-    (async () => {
-      const r = await getRun(runId);
-      setRun(r);
-      setPoints(await getPoints(runId));
-      if (r?.ghost_run_id) setGhostPoints(await getPoints(r.ghost_run_id));
-      if (r?.route_id) setRoute((await listRoutes()).find((x) => x.id === r.route_id) ?? null);
-    })();
+  const load = useCallback(async () => {
+    const r = await getRun(runId);
+    setRun(r);
+    setPoints(await getPoints(runId));
+    setPins(await listPinsForRun(runId));
+    if (r?.ghost_run_id) {
+      setGhostRun(await getRun(r.ghost_run_id));
+      setGhostPts(await getPoints(r.ghost_run_id));
+    }
+    setRoute(r?.route_id ? await getRoute(r.route_id) : null);
   }, [runId]);
+  useFocusEffect(
+    useCallback(() => {
+      load();
+    }, [load]),
+  );
 
-  const mySplits = useMemo(() => splits(points), [points]);
-  const ghostSplits = useMemo(() => splits(ghostPoints), [ghostPoints]);
+  const every = unitMetres(units);
+  const raceMine = useMemo(
+    () => (run ? (makeRaceGhost(run.id, points, run.race_offset_ms)?.points ?? points) : points),
+    [run, points],
+  );
+  const raceGhost = useMemo(
+    () => (ghostRun ? (makeRaceGhost(ghostRun.id, ghostPts, ghostRun.race_offset_ms)?.points ?? []) : []),
+    [ghostRun, ghostPts],
+  );
+  const mySplits = useMemo(() => splits(raceMine, every), [raceMine, every]);
+  const ghostSplits = useMemo(() => splits(raceGhost, every), [raceGhost, every]);
+  const bestSplit = mySplits.length ? Math.min(...mySplits.map((x) => x.ms)) : null;
+  const gain = useMemo(() => elevationGain(points), [points]);
   const box = bounds(points);
+  // Cumulative gap per split (+ = ahead of the ghost).
+  const cumGaps = useMemo(
+    () =>
+      mySplits.reduce<{ out: (number | null)[]; sum: number }>(
+        (acc, sp, i) => {
+          const g = ghostSplits[i];
+          if (!g) return { out: [...acc.out, null], sum: acc.sum };
+          const sum = acc.sum + (g.ms - sp.ms) / 1000;
+          return { out: [...acc.out, sum], sum };
+        },
+        { out: [], sum: 0 },
+      ).out,
+    [mySplits, ghostSplits],
+  );
 
   if (!run) {
     return (
-      <View style={styles.container}>
+      <View style={s.root}>
         <P dim>Loading…</P>
       </View>
     );
   }
 
-  async function onSaveRoute() {
-    const n = name.trim() || `Route ${new Date(run!.started_at).toLocaleDateString()}`;
-    await saveRoute(run!.id, n);
-    setRoute((await listRoutes()).find((x) => x.source_run_id === run!.id) ?? null);
-    setRun(await getRun(run!.id));
-    setNaming(false);
-  }
+  const vs = run.result ? parseFloat(run.result.replace('−', '-')) : null;
 
-  async function raceAgain() {
-    if (!route) return;
-    if (useRunStore.getState().run) {
-      Alert.alert('Run in progress', 'Finish your current run first.');
-      return;
-    }
-    await useRunStore.getState().start({ routeId: route.id, ghostRunId: route.best_run_id });
-    router.navigate('/');
+  async function saveRoute() {
+    const shape = shapeOf(points);
+    if (!shape || !run) return;
+    const rid = await createRoute({
+      name: name.trim() || `Route · ${new Date(run.started_at).toLocaleDateString()}`,
+      path: simplify(points),
+      lengthM: shape.lengthM,
+    });
+    await setRunRoute(run.id, rid);
+    await refreshRouteStats(rid);
+    setNaming(false);
+    load();
   }
 
   function remove() {
+    if (!run) return;
     Alert.alert('Delete this run?', 'This cannot be undone.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
         style: 'destructive',
         onPress: async () => {
-          await deleteRun(run!.id);
+          await deleteRun(run.id);
+          if (run.route_id) await refreshRouteStats(run.route_id);
           router.back();
         },
       },
     ]);
   }
 
-  const ghostTotal = ghostPoints.length ? ghostPoints[ghostPoints.length - 1].elapsedMs : null;
-
   return (
-    <ScrollView style={styles.container} contentContainerStyle={{ gap: 14, paddingBottom: 40 }}>
-      <Stack.Screen options={{ title: formatDate(run.started_at) }} />
-      <View style={styles.map}>
-        <MapView style={StyleSheet.absoluteFill} styleURL={MAP_STYLE} scaleBarEnabled={false} logoPosition={{ bottom: 6, right: 6 }} attributionPosition={{ bottom: 6, left: 6 }}>
+    <ScrollView style={s.root} contentContainerStyle={s.content}>
+      <Stack.Screen options={{ title: shortDateTime(run.started_at) }} />
+
+      {/* Instant result (rule 11) */}
+      {vs != null ? (
+        <Stamp color={vs >= 0 ? c.ahead : c.behind} style={{ marginVertical: 4 }}>
+          {vs >= 0 ? 'GHOST BEATEN' : 'GHOST WON'} BY {Math.abs(Math.round(vs))}S
+        </Stamp>
+      ) : null}
+      {how === 'created' && route ? <Label color={c.accentInk}>New route saved: {route.name}</Label> : null}
+      {how === 'matched' && route ? <Label color={c.accentInk}>Matched your route {route.name}</Label> : null}
+      {route?.best_run_id === run.id && route.run_count > 1 ? <Label color={c.ahead}>New best on {route.name}</Label> : null}
+
+      <View style={s.map}>
+        <MapView
+          style={{ flex: 1 }}
+          styleURL={MAP_STYLE}
+          scaleBarEnabled={false}
+          logoPosition={{ bottom: 6, right: 6 }}
+          attributionPosition={{ bottom: 6, left: 6 }}>
           {box && (
             <Camera
               bounds={{ ...box }}
@@ -94,80 +149,90 @@ export default function RunDetail() {
               animationDuration={0}
             />
           )}
-          <RouteLine id="ghost" points={ghostPoints} color={C.ghost} width={4} opacity={0.8} dashed />
-          <RouteLine id="run" points={points} />
+          <RouteLine id="ghost" points={raceGhost} color={c.ghost} width={4} opacity={0.8} dashed />
+          <RouteLine id="run" points={points} color={c.accent} />
         </MapView>
         {points.length < 2 && (
-          <View style={styles.mapEmpty}>
-            <P dim>Not enough GPS points were recorded to draw this run.</P>
+          <View style={s.mapEmpty}>
+            <P dim>Not enough GPS points to draw this run.</P>
           </View>
         )}
       </View>
 
-      {ghostTotal != null && (
-        <Stamp color={run.moving_ms <= ghostTotal ? C.ahead : C.behind} style={{ marginVertical: 6 }}>
-          {run.moving_ms <= ghostTotal ? 'GHOST BEATEN' : 'GHOST WINS'} BY{' '}
-          {formatDuration(Math.abs(ghostTotal - run.moving_ms))}
-        </Stamp>
-      )}
-
-      <Panel>
-        <Row>
-          <Stat label="Km" value={(run.distance_m / 1000).toFixed(2)} />
-          <Stat label="Moving time" value={formatDuration(run.moving_ms)} />
-          <Stat label="Pace /km" value={formatPace(run.moving_ms, run.distance_m)} />
-        </Row>
-      </Panel>
+      <View style={s.grid}>
+        <Tile label={unitLabel(units)} value={distNum(run.distance_m, units)} />
+        <Tile label="Moving" value={clock(run.moving_time_s)} />
+        <Tile label={`Pace ${paceUnit(units)}`} value={pace(run.distance_m ? run.moving_time_s / run.distance_m : null, units)} />
+      </View>
+      <View style={s.grid}>
+        <Tile label={`Best ${unitLabel(units)}`} value={bestSplit != null ? clock(bestSplit / 1000) : '—'} />
+        <Tile label="Climb" value={gain != null ? `${Math.round(gain)} m` : '—'} />
+        <Tile label="Elapsed" value={clock(run.elapsed_time_s)} />
+      </View>
 
       <Panel>
         <H>Splits</H>
         {mySplits.length === 0 ? (
-          <P dim>Splits appear once a run passes 1 km.</P>
+          <P dim>Splits appear once a run passes 1 {unitLabel(units)}.</P>
         ) : (
           <>
-            <View style={styles.split}>
-              <Label style={styles.colKm}>Km</Label>
-              <Label style={styles.col}>You</Label>
-              {ghostSplits.length > 0 && <Label style={styles.col}>Ghost</Label>}
-              {ghostSplits.length > 0 && <Label style={styles.colGap}>Gap</Label>}
+            <View style={s.split}>
+              <Label style={s.colKm}>{unitLabel(units)}</Label>
+              <Label style={s.col}>You</Label>
+              {ghostSplits.length > 0 && <Label style={s.col}>Ghost</Label>}
+              {ghostSplits.length > 0 && <Label style={s.colGap}>Gap</Label>}
             </View>
-            {mySplits.map((s, i) => {
+            {mySplits.map((sp, i) => {
               const g = ghostSplits[i];
-              const delta = g ? (s.ms - g.ms) / 1000 : null;
+              const cum = cumGaps[i];
               return (
-                <View key={s.km} style={[styles.split, styles.splitRow]}>
-                  <Text style={[styles.cell, styles.colKm, { color: C.dim }]}>{s.km}</Text>
-                  <Text style={[styles.cell, styles.col]}>{formatDuration(s.ms)}</Text>
+                <View key={sp.km} style={[s.split, s.splitRow]}>
+                  <Text style={[s.cell, s.colKm, { color: c.dim }]}>{sp.km}</Text>
+                  <Text style={[s.cell, s.col]}>{clock(sp.ms / 1000)}</Text>
                   {ghostSplits.length > 0 && (
-                    <Text style={[styles.cell, styles.col, { color: C.ghost }]}>{g ? formatDuration(g.ms) : ''}</Text>
+                    <Text style={[s.cell, s.col, { color: c.ghost }]}>{g ? clock(g.ms / 1000) : ''}</Text>
                   )}
                   {ghostSplits.length > 0 && (
-                    <Text
-                      style={[
-                        styles.cell,
-                        styles.colGap,
-                        delta == null ? null : { color: delta <= 0 ? C.ahead : C.behind },
-                      ]}>
-                      {delta == null ? '' : `${delta <= 0 ? '+' : '−'}${Math.abs(Math.round(delta))}s`}
+                    <Text style={[s.cell, s.colGap, cum != null ? { color: cum >= 0 ? c.ahead : c.behind } : null]}>
+                      {cum != null ? `${cum >= 0 ? '+' : '−'}${Math.abs(Math.round(cum))}s` : ''}
                     </Text>
                   )}
                 </View>
               );
             })}
+            {ghostSplits.length > 0 && <Label>Gap is cumulative. + means ahead of the ghost.</Label>}
           </>
         )}
-        {ghostSplits.length > 0 && <Label>+ means you were faster than your ghost on that km</Label>}
+      </Panel>
+
+      <Panel>
+        <H>Pins on this run</H>
+        {pins.length === 0 ? <P dim>Nothing dropped on this run.</P> : pins.map((p) => <PinRow key={p.id} pin={p} />)}
       </Panel>
 
       <Panel>
         {route ? (
           <>
-            <H>{route.name}</H>
-            <P dim>
-              Best {route.best_ms ? formatDuration(route.best_ms) : '–'} over {route.runs}{' '}
-              {route.runs === 1 ? 'run' : 'runs'}.
-            </P>
-            <Button title="Race your PB ghost" kind="ghost" onPress={raceAgain} />
+            <Row>
+              <View style={{ flex: 1 }}>
+                <H>{route.name}</H>
+                <Label>
+                  {dist(route.length_m, units)} · {route.run_count} {route.run_count === 1 ? 'run' : 'runs'}
+                </Label>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={route.starred ? 'Unstar route' : 'Star route'}
+                hitSlop={10}
+                onPress={() => setStarred(route.id, !route.starred).then(load)}>
+                <Text style={{ fontSize: 28, color: route.starred ? c.mustard : c.dim }}>{route.starred ? '★' : '☆'}</Text>
+              </Pressable>
+            </Row>
+            <Button
+              title="Race this route"
+              kind="ghost"
+              onPress={() => router.push({ pathname: '/run-solo', params: { route: String(route.id) } })}
+            />
           </>
         ) : naming ? (
           <>
@@ -175,47 +240,57 @@ export default function RunDetail() {
             <TextInput
               value={name}
               onChangeText={setName}
-              placeholder="e.g. River loop"
-              placeholderTextColor={C.dim}
-              style={styles.input}
+              placeholder="e.g. Riverside Loop"
+              placeholderTextColor={c.dim}
+              style={input.input}
               autoFocus
               accessibilityLabel="Route name"
-              onSubmitEditing={onSaveRoute}
+              onSubmitEditing={saveRoute}
             />
             <Row>
               <Button title="Cancel" kind="secondary" onPress={() => setNaming(false)} style={{ flex: 1 }} />
-              <Button title="Save" onPress={onSaveRoute} style={{ flex: 1 }} />
+              <Button title="Save" onPress={saveRoute} style={{ flex: 1 }} />
             </Row>
           </>
         ) : (
           <>
-            <P dim>Save this run as a route to race it as a ghost next time.</P>
-            <Button title="Save as route" onPress={() => setNaming(true)} disabled={points.length < 2} />
+            <P dim>Save this run as a route to race it as a ghost. Run it again and it saves itself.</P>
+            <Button title="Save as a route" onPress={() => setNaming(true)} disabled={points.length < 2} />
           </>
         )}
       </Panel>
 
+      <Label style={{ textAlign: 'center' }}>Start and end are trimmed by your privacy zones before anything is shared.</Label>
       <Button title="Delete run" kind="secondary" onPress={remove} />
     </ScrollView>
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: C.bg, padding: 16 },
-  map: {
-    height: 280,
-    borderRadius: 10,
-    overflow: 'hidden',
-    backgroundColor: C.panelHi,
-    borderWidth: 1,
-    borderColor: C.line,
-  },
-  mapEmpty: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', padding: 24 },
+/** Total climb in metres, ignoring sub-2 m GPS altitude jitter. Null without altitude data. */
+function elevationGain(points: TrackPoint[]) {
+  const alts = points.map((p) => p.alt).filter((a): a is number => a != null);
+  if (alts.length < 2) return null;
+  let gain = 0;
+  let base = alts[0];
+  for (const a of alts) {
+    if (a - base > 2) {
+      gain += a - base;
+      base = a;
+    } else if (base - a > 2) base = a;
+  }
+  return gain;
+}
+
+const useStyles = makeStyles((c) => ({
+  root: { flex: 1, backgroundColor: c.bg },
+  content: { padding: 16, gap: 12, paddingBottom: 40 },
+  map: { height: 240, borderRadius: 10, overflow: 'hidden', backgroundColor: c.panelHi, borderWidth: 1, borderColor: c.line },
+  mapEmpty: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', padding: 24 },
+  grid: { flexDirection: 'row', gap: 8 },
   split: { flexDirection: 'row', alignItems: 'center', minHeight: 30 },
-  splitRow: { borderTopWidth: 1, borderTopColor: C.line },
-  cell: { color: C.text, fontFamily: F.mono, fontSize: 15, fontVariant: ['tabular-nums'] },
+  splitRow: { borderTopWidth: 1, borderTopColor: c.line },
+  cell: { color: c.text, fontFamily: F.mono, fontSize: 15, fontVariant: ['tabular-nums'] },
   colKm: { width: 44 },
   col: { flex: 1 },
   colGap: { width: 64, textAlign: 'right' },
-  input: inputStyle,
-});
+}));

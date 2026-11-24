@@ -9,6 +9,18 @@ export type Ghost = {
   totalM: number;
 };
 
+/**
+ * Build a ghost from a past run. If that run was itself a race that started at the line,
+ * drop everything before its start line so both clocks start together.
+ */
+export function makeRaceGhost(runId: number, points: TrackPoint[], raceOffsetMs: number | null): Ghost | null {
+  if (!raceOffsetMs) return makeGhost(runId, points);
+  const trimmed = points
+    .filter((p) => p.elapsedMs >= raceOffsetMs)
+    .map((p) => ({ ...p, elapsedMs: p.elapsedMs - raceOffsetMs }));
+  return makeGhost(runId, trimmed);
+}
+
 export function makeGhost(runId: number, points: TrackPoint[]): Ghost | null {
   if (points.length < 2) return null;
   const cum = cumulative(points);

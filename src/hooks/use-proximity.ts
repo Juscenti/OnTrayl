@@ -1,18 +1,18 @@
 import * as Location from 'expo-location';
 import { useEffect } from 'react';
 
-import { useSoundmarks } from '@/lib/soundmarks';
+import { usePins } from '@/lib/pins';
 import { useRunStore } from '@/store/run-store';
 
 /**
- * Unlocks soundmarks as you reach them. During a run the tracker supplies positions;
- * otherwise a low-power foreground watch does, only while the calling screen is mounted.
- * Clips that unlock mid-run play straight away.
+ * Unlocks sound pins as you reach them (AGENT_PROMPT Phase 3). During a run the tracker supplies
+ * positions; otherwise a low-power foreground watch does, only while the calling screen is mounted.
+ * Sounds that unlock mid-run play straight away, ducking your music.
  */
 export function useProximity(enabled = true) {
   const lastFix = useRunStore((s) => s.lastFix);
   const running = useRunStore((s) => s.run != null);
-  const { checkProximity, play, refresh } = useSoundmarks.getState();
+  const { checkProximity, play, refresh } = usePins.getState();
 
   useEffect(() => {
     refresh();
@@ -21,7 +21,8 @@ export function useProximity(enabled = true) {
   useEffect(() => {
     if (!running || !lastFix) return;
     checkProximity(lastFix).then((fresh) => {
-      if (fresh[0]) play({ ...fresh[0], unlocked_at: Date.now() });
+      const sound = fresh.find((p) => p.type === 'sound');
+      if (sound) play({ ...sound, unlocked_at: Date.now() });
     });
   }, [running, lastFix, checkProximity, play]);
 

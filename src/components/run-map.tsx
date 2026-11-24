@@ -1,19 +1,22 @@
 import * as Location from 'expo-location';
 import { router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { listRoutes } from '@/lib/db';
-import { formatDuration, formatPace } from '@/lib/geo';
+import { processFinishedRun } from '@/lib/finish';
 import { gap } from '@/lib/ghost';
 import { usePrivacyZones } from '@/lib/privacy';
-import { useSoundmarks } from '@/lib/soundmarks';
-import { useRunStore } from '@/store/run-store';
+import { usePins } from '@/lib/pins';
+import { clock, distNum, gapSeconds, pace, paceUnit, shortDist, unitLabel } from '@/lib/units';
+import { metresToStart, useRunStore } from '@/store/run-store';
+import { useSettings } from '@/store/settings';
+import { F, makeStyles, useTheme } from '@/theme';
 
-import { Button, C, F, Label, P, Row, Stamp, Stat, Ticket } from './kit';
-import { GhostDot, hasMapToken, MAP_STYLE, PrivacyZones, RouteLine, SoundmarkPins } from './map-layers';
+import { Button, HoldButton, Label, P, Stamp, Stat } from './kit';
+import { GhostDot, hasMapToken, MAP_STYLE, PinMarkers, PrivacyZones, RouteLine } from './map-layers';
 import { Camera, LocationPuck, MapView } from './mapbox';
+import { SharedTrack } from './shared-track';
 
 function useTick(active: boolean) {
   const [now, setNow] = useState(() => Date.now());
@@ -25,15 +28,22 @@ function useTick(active: boolean) {
   return now;
 }
 
-/** The in-run screen: gap header (V2 race screen), map, then stats and big buttons. */
+/**
+ * In-run screen (research p.3 + V2 race screen): what you're racing, the gap as the biggest
+ * number, the shared track, stats, map, then Drop clip and Hold to pause (rule 5).
+ * Pausing opens the pause sheet (Resume, pins, End run).
+ */
 export function RunMap() {
   const insets = useSafeAreaInsets();
+  const s = useStyles();
+  const c = useTheme();
+  const units = useSettings((st) => st.units);
   const [permission, setPermission] = useState<'pending' | 'granted' | 'denied'>('pending');
-  const [routeName, setRouteName] = useState<string | null>(null);
+  const [ending, setEnding] = useState(false);
 
-  const { run, points, distance, ghost, lastFix, togglePause, stop, elapsedMs } = useRunStore();
-  const soundmarks = useSoundmarks((s) => s.items);
-  const zones = usePrivacyZones((s) => s.zones);
+  const { run, points, distance, ghost, route, lastFix, pause, resume, stop, movingMs, race } = useRunStore();
+  const pins = usePins((st) => st.items);
+  const zones = usePrivacyZones((st) => st.zones);
   const now = useTick(run != null);
 
   useEffect(() => {
@@ -43,60 +53,89 @@ export function RunMap() {
     usePrivacyZones.getState().refresh();
   }, []);
 
-  const routeId = run?.route_id ?? null;
-  useEffect(() => {
-    if (routeId == null) return;
-    listRoutes().then((rs) => setRouteName(rs.find((r) => r.id === routeId)?.name ?? null));
-  }, [routeId]);
-
-  const elapsed = run ? elapsedMs(now) : 0;
-  const ghostGap = useMemo(
-    () => (ghost && run ? gap(ghost, elapsed, distance) : null),
-    [ghost, run, elapsed, distance],
-  );
-
-  function finish() {
-    Alert.alert('Finish run?', 'Your run will be saved.', [
-      { text: 'Keep running', style: 'cancel' },
-      {
-        text: 'Finish',
-        style: 'destructive',
-        onPress: async () => {
-          const id = await stop();
-          if (id) router.push({ pathname: '/run/[id]', params: { id: String(id) } });
-        },
-      },
-    ]);
-  }
-
+  const moving = run ? movingMs(now) : 0;
+  const r = race(now);
+  const ghostGap = useMemo(() => (ghost && r.started ? gap(ghost, r.ms, r.m) : null), [ghost, r.started, r.ms, r.m]);
+  const toStart = ghost && !r.started ? metresToStart(route, lastFix) : null;
   const paused = !!run?.paused_at;
 
+  async function end() {
+    if (!run || ending) return;
+    setEnding(true);
+    try {
+      const id = await stop();
+      if (!id) return;
+      const out = await processFinishedRun(id);
+      router.push({ pathname: '/run/[id]', params: { id: String(id), how: out.how ?? '' } });
+    } catch (e) {
+      Alert.alert('Could not save the run', String(e));
+    } finally {
+      setEnding(false);
+    }
+  }
+
+  const drop = (type: 'sound' | 'photo' | 'note') => router.push({ pathname: '/drop', params: { type } });
+
   return (
-    <View style={styles.container}>
-      <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
-        <Label>{routeName ? `Racing on ${routeName}` : ghost ? 'Ghost race' : 'Solo run'}</Label>
-        {points.length === 0 && (
-          <Label color={C.mustardInk}>
-            {lastFix?.accuracy != null
-              ? `Waiting for a sharper GPS fix (±${Math.round(lastFix.accuracy)} m, need ±30 m). Step outside.`
-              : 'Waiting for GPS…'}
-          </Label>
-        )}
-        {ghostGap ? (
-          <GapTicket
-            metres={ghostGap.metres}
-            seconds={ghostGap.seconds}
-            ghostDone={ghostGap.ghost.finished && ghostGap.metres < 0}
-          />
-        ) : (
-          <Text style={styles.soloTime}>{formatDuration(elapsed)}</Text>
-        )}
+    <View style={[s.screen, { paddingTop: insets.top + 6 }]}>
+      {/* What you're racing */}
+      <View style={s.head}>
+        <Label>{route ? (ghost ? 'Racing on' : 'Running on') : 'Solo run'}</Label>
+        {route ? <Text style={s.routeName}>{route.name}</Text> : null}
       </View>
 
-      <View style={styles.mapBox}>
+      {ghost && !r.started ? (
+        <View style={s.lineBanner}>
+          <Text style={s.lineBig}>Ghost ready</Text>
+          <Label>
+            {toStart != null ? `Starts at the line · ${shortDist(toStart, units)} away` : 'Head to the start line'}
+          </Label>
+        </View>
+      ) : ghostGap ? (
+        <View style={s.gapBox} accessible accessibilityLiveRegion="polite">
+          <Label>vs your ghost</Label>
+          <Text
+            style={[s.gapBig, { color: ghostGap.metres >= 0 ? c.ahead : c.behind }]}
+            numberOfLines={1}
+            adjustsFontSizeToFit>
+            {ghostGap.ghost.finished && ghostGap.metres < 0
+              ? 'Ghost home'
+              : ghostGap.seconds != null
+                ? gapSeconds(ghostGap.seconds)
+                : shortDist(ghostGap.metres, units)}
+          </Text>
+          <Text style={[s.gapSub, { color: ghostGap.metres >= 0 ? c.ahead : c.behind }]}>
+            {shortDist(ghostGap.metres, units)} {ghostGap.metres >= 0 ? 'ahead' : 'behind'}
+          </Text>
+        </View>
+      ) : (
+        <Text style={s.soloTime} accessibilityLabel={`Moving time ${clock(moving / 1000)}`}>
+          {clock(moving / 1000)}
+        </Text>
+      )}
+
+      {ghost && r.started ? (
+        <SharedTrack totalM={ghost.totalM} youM={r.m} ghostM={ghostGap?.ghost.distance ?? 0} units={units} />
+      ) : null}
+
+      <View style={s.stats}>
+        <Stat label={unitLabel(units)} value={distNum(distance, units)} />
+        <Stat label={`pace ${paceUnit(units)}`} value={pace(distance > 10 ? moving / 1000 / distance : null, units)} />
+        <Stat label="time" value={clock(moving / 1000)} />
+      </View>
+
+      {points.length === 0 && !paused ? (
+        <Label color={c.mustardInk} style={{ textAlign: 'center' }}>
+          {lastFix?.accuracy != null
+            ? `Waiting for a sharper GPS fix (±${Math.round(lastFix.accuracy)} m). Step outside.`
+            : 'Waiting for GPS…'}
+        </Label>
+      ) : null}
+
+      <View style={s.mapBox}>
         {hasMapToken() ? (
           <MapView
-            style={StyleSheet.absoluteFill}
+            style={{ flex: 1 }}
             styleURL={MAP_STYLE}
             scaleBarEnabled={false}
             compassEnabled
@@ -106,87 +145,135 @@ export function RunMap() {
             {permission === 'granted' && (
               <>
                 <Camera followUserLocation followZoomLevel={16} followPitch={0} animationMode="flyTo" />
-                <LocationPuck puckBearingEnabled puckBearing="heading" pulsing={{ isEnabled: true, color: C.accent }} />
+                <LocationPuck puckBearingEnabled puckBearing="heading" pulsing={{ isEnabled: true, color: c.accent }} />
               </>
             )}
             <PrivacyZones zones={zones} />
-            {ghost && (
-              <RouteLine id="ghost-route" points={ghost.points} color={C.ghost} width={4} opacity={0.8} dashed />
-            )}
-            <RouteLine id="live-route" points={points} />
-            <SoundmarkPins items={soundmarks} />
+            {ghost && <RouteLine id="ghost-route" points={ghost.points} color={c.ghost} width={4} opacity={0.8} dashed />}
+            <RouteLine id="live-route" points={points} color={c.accent} />
+            <PinMarkers items={pins} />
             {ghostGap && <GhostDot pos={ghostGap.ghost.pos} />}
           </MapView>
         ) : (
-          <View style={[StyleSheet.absoluteFill, styles.center]}>
+          <View style={s.center}>
             <P dim>Set EXPO_PUBLIC_MAPBOX_TOKEN in .env.local, then restart the dev server.</P>
           </View>
         )}
         {permission === 'denied' && (
-          <View style={styles.banner}>
-            <P>Location is off. Enable it in Settings to see yourself and record runs.</P>
-          </View>
-        )}
-        {paused && (
-          <View style={styles.pausedStamp} pointerEvents="none">
-            <Stamp color={C.mustardInk}>PAUSED</Stamp>
+          <View style={s.banner}>
+            <P>Location is off. Enable it in Settings to record runs.</P>
           </View>
         )}
       </View>
 
-      <View style={styles.bottom}>
-        <Row>
-          <Stat label="Km" value={(distance / 1000).toFixed(2)} />
-          <Stat label="Pace /km" value={formatPace(elapsed, distance)} />
-          <Stat label="Time" value={formatDuration(elapsed)} />
-        </Row>
-        <Row>
-          <Button title={paused ? 'Resume' : 'Pause'} kind="secondary" onPress={togglePause} style={styles.bigBtn} />
-          <Button title="Drop clip" kind="ghost" onPress={() => router.push('/record')} style={styles.bigBtn} />
-          <Button title="Finish" kind="danger" onPress={finish} style={styles.bigBtn} />
-        </Row>
+      <View style={[s.bottom, { paddingBottom: 10 }]}>
+        <Button title="Drop clip" kind="ghost" onPress={() => drop('sound')} style={s.bigBtn} />
+        <HoldButton title="Pause" onComplete={pause} kind="primary" style={[s.bigBtn, { flex: 1.4 }]} holdMs={700} />
+      </View>
+
+      {paused && (
+        <PauseSheet
+          auto={run?.paused_by === 'auto'}
+          onResume={resume}
+          onDrop={drop}
+          onEnd={end}
+          ending={ending}
+          bottomInset={insets.bottom}
+        />
+      )}
+    </View>
+  );
+}
+
+/** Pause sheet (brief §7): Resume · Drop a sound · Take a photo · Add a note · End run (hold). */
+function PauseSheet({
+  auto,
+  onResume,
+  onDrop,
+  onEnd,
+  ending,
+  bottomInset,
+}: {
+  auto: boolean;
+  onResume: () => void;
+  onDrop: (t: 'sound' | 'photo' | 'note') => void;
+  onEnd: () => void;
+  ending: boolean;
+  bottomInset: number;
+}) {
+  const s = useStyles();
+  const c = useTheme();
+  return (
+    <View style={s.scrim} accessibilityViewIsModal>
+      <View style={[s.sheet, { paddingBottom: bottomInset + 16 }]}>
+        <Stamp color={c.mustardInk}>{auto ? 'AUTO PAUSED' : 'PAUSED'}</Stamp>
+        <Label style={{ textAlign: 'center' }}>
+          {auto ? 'Resumes by itself when you move' : 'Moving time is stopped'}
+        </Label>
+        <Button title="Resume" onPress={onResume} style={{ minHeight: 72 }} />
+        <View style={s.pinRow}>
+          <PinButton label="Drop a sound" glyph="◉" onPress={() => onDrop('sound')} />
+          <PinButton label="Take a photo" glyph="▣" onPress={() => onDrop('photo')} />
+          <PinButton label="Add a note" glyph="✎" onPress={() => onDrop('note')} />
+        </View>
+        {ending ? (
+          <Button title="Saving…" kind="danger" busy />
+        ) : (
+          <HoldButton title="End run" kind="danger" onComplete={onEnd} style={{ minHeight: 64 }} />
+        )}
       </View>
     </View>
   );
 }
 
-/** The race gap: the biggest thing on screen, seconds first, metres underneath (UI rule 1). */
-function GapTicket({ metres, seconds, ghostDone }: { metres: number; seconds: number | null; ghostDone: boolean }) {
-  const ahead = metres >= 0;
-  const color = ahead ? C.ahead : C.behind;
-  const s = seconds == null ? null : Math.abs(seconds);
-  const big = ghostDone
-    ? 'Ghost home'
-    : s != null
-      ? `${ahead ? '+' : '−'}${s < 10 ? s.toFixed(1) : Math.round(s)}s`
-      : `${Math.abs(Math.round(metres))} m`;
+function PinButton({ label, glyph, onPress }: { label: string; glyph: string; onPress: () => void }) {
+  const s = useStyles();
   return (
-    <Ticket serial="GHOST" tint={ahead ? C.accentSoft : '#F3DDD3'}>
-      <Label>{ahead ? 'Ahead of your PB ghost' : 'Behind your PB ghost'}</Label>
-      <Text style={[styles.gapBig, { color }]} numberOfLines={1} adjustsFontSizeToFit>
-        {big}
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({ pressed }) => [s.pinBtn, pressed && { opacity: 0.7 }]}>
+      <Text style={s.pinGlyph}>{glyph}</Text>
+      <Text style={s.pinLabel} numberOfLines={2}>
+        {label}
       </Text>
-      <Label color={color}>
-        {ghostDone ? 'Keep going, finish strong' : `${Math.abs(Math.round(metres))} m ${ahead ? 'ahead' : 'behind'}`}
-      </Label>
-    </Ticket>
+    </Pressable>
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: C.bg },
-  center: { alignItems: 'center', justifyContent: 'center', padding: 24 },
-  header: { paddingHorizontal: 14, paddingBottom: 10, gap: 6 },
-  soloTime: { color: C.accent, fontFamily: F.displayBold, fontSize: 64, lineHeight: 74, fontVariant: ['tabular-nums'] },
+const useStyles = makeStyles((c) => ({
+  screen: { flex: 1, backgroundColor: c.bg, paddingHorizontal: 14, gap: 8 },
+  head: { gap: 0 },
+  routeName: { color: c.accentInk, fontFamily: F.serif, fontSize: 22, lineHeight: 26 },
+  lineBanner: {
+    backgroundColor: c.accentSoft,
+    borderRadius: 8,
+    padding: 12,
+    gap: 4,
+    borderWidth: 1.5,
+    borderColor: c.accentInk,
+    borderStyle: 'dashed',
+  },
+  lineBig: { color: c.accentInk, fontFamily: F.displayBold, fontSize: 34, lineHeight: 40 },
+  gapBox: { alignItems: 'center' },
+  gapBig: { fontFamily: F.displayBold, fontSize: 88, lineHeight: 98, fontVariant: ['tabular-nums'] },
+  gapSub: { fontFamily: F.monoBold, fontSize: 15, marginTop: -6 },
+  soloTime: {
+    color: c.accentInk,
+    fontFamily: F.displayBold,
+    fontSize: 72,
+    lineHeight: 82,
+    textAlign: 'center',
+    fontVariant: ['tabular-nums'],
+  },
+  stats: { flexDirection: 'row' },
   mapBox: {
     flex: 1,
-    marginHorizontal: 14,
+    minHeight: 120,
     borderRadius: 10,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: C.line,
-    backgroundColor: C.panelHi,
+    borderColor: c.line,
+    backgroundColor: c.panelHi,
   },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   banner: {
     position: 'absolute',
     left: 10,
@@ -195,11 +282,34 @@ const styles = StyleSheet.create({
     padding: 12,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: C.line,
-    backgroundColor: C.panel,
+    borderColor: c.line,
+    backgroundColor: c.panel,
   },
-  pausedStamp: { position: 'absolute', left: 0, right: 0, top: '40%', alignItems: 'center' },
-  bottom: { padding: 14, gap: 12 },
-  bigBtn: { flex: 1, minHeight: 72 },
-  gapBig: { fontFamily: F.displayBold, fontSize: 72, lineHeight: 82, fontVariant: ['tabular-nums'] },
-});
+  bottom: { flexDirection: 'row', gap: 10 },
+  bigBtn: { flex: 1, minHeight: 76 },
+  scrim: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: 'rgba(20,16,10,0.45)', justifyContent: 'flex-end' },
+  sheet: {
+    backgroundColor: c.bg,
+    borderTopLeftRadius: 18,
+    borderTopRightRadius: 18,
+    padding: 18,
+    gap: 14,
+    borderTopWidth: 1,
+    borderColor: c.line,
+  },
+  pinRow: { flexDirection: 'row', gap: 10 },
+  pinBtn: {
+    flex: 1,
+    minHeight: 84,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: c.line,
+    backgroundColor: c.panel,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    padding: 6,
+  },
+  pinGlyph: { color: c.brick, fontSize: 24 },
+  pinLabel: { color: c.text, fontFamily: F.mono, fontSize: 12, textAlign: 'center' },
+}));

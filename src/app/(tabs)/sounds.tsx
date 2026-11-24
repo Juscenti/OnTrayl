@@ -1,41 +1,31 @@
-import { Camera, LocationPuck, MapView } from '@/components/mapbox';
 import * as Location from 'expo-location';
 import { router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { FlatList, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Button, C, F, Label, P, Ticket, Title } from '@/components/kit';
-import { MAP_STYLE, SoundmarkPins } from '@/components/map-layers';
+import { Button, Chip, Label, P } from '@/components/kit';
+import { MAP_STYLE, PinMarkers } from '@/components/map-layers';
+import { Camera, LocationPuck, MapView } from '@/components/mapbox';
+import { PinRow } from '@/components/pin-row';
+import type { PinType } from '@/db/types';
 import { useProximity } from '@/hooks/use-proximity';
-import type { Soundmark } from '@/lib/db';
-import { formatDate, formatDistance, haversine, type LatLng } from '@/lib/geo';
-import { stateOf, UNLOCK_RADIUS_M, useSoundmarks } from '@/lib/soundmarks';
+import { haversine, type LatLng } from '@/lib/geo';
+import { stateOf, UNLOCK_RADIUS_M, usePins } from '@/lib/pins';
+import { shortDist } from '@/lib/units';
+import { useSettings } from '@/store/settings';
+import { F, makeStyles } from '@/theme';
 
-const STATE_LABEL = { locked: 'Locked', unlocked: 'Ready', heard: 'Heard' } as const;
-const STATE_COLOR = { locked: C.locked, unlocked: C.mustardInk, heard: C.heard } as const;
+type Filter = 'all' | PinType;
 
-/** A tiny postage-stamp swatch: hollow when locked, mustard when ready, green when heard. */
-function StampDot({ state, size = 12 }: { state: keyof typeof STATE_LABEL; size?: number }) {
-  return (
-    <View
-      style={{
-        width: size,
-        height: size,
-        borderRadius: 2,
-        borderWidth: 2,
-        borderStyle: state === 'locked' ? 'dashed' : 'solid',
-        borderColor: state === 'locked' ? C.locked : state === 'unlocked' ? C.brick : C.heard,
-        backgroundColor: state === 'locked' ? 'transparent' : state === 'unlocked' ? C.unlocked : C.heard,
-      }}
-    />
-  );
-}
-
-export default function SoundsScreen() {
+/** Map of pins (research p.4): sounds, photos and notes, three states, filters, nearest first. */
+export default function PinsScreen() {
   const insets = useSafeAreaInsets();
-  const { items, playingId, play, stopPlayback, remove } = useSoundmarks();
+  const s = useStyles();
+  const units = useSettings((st) => st.units);
+  const { items, play } = usePins();
   const [here, setHere] = useState<LatLng | null>(null);
+  const [filter, setFilter] = useState<Filter>('all');
   useProximity();
 
   useEffect(() => {
@@ -50,131 +40,94 @@ export default function SoundsScreen() {
     return () => sub?.remove();
   }, []);
 
-  const sorted = useMemo(() => {
-    if (!here) return items;
-    return [...items].sort((a, b) => haversine(here, a) - haversine(here, b));
-  }, [items, here]);
-
-  function onPin(id: number) {
-    const s = items.find((x) => x.id === id);
-    if (s) onItem(s);
-  }
-
-  function onItem(s: Soundmark) {
-    if (!s.unlocked_at) {
-      const d = here ? formatDistance(haversine(here, s)) : 'some distance';
-      Alert.alert('Locked', `Go to this spot to unlock it. You're ${d} away; it opens within ${UNLOCK_RADIUS_M} m.`);
-      return;
-    }
-    if (playingId === s.id) stopPlayback();
-    else play(s);
-  }
-
-  function onLong(s: Soundmark) {
-    Alert.alert('Delete this clip?', 'It will be removed from this phone.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: () => remove(s) },
-    ]);
-  }
-
+  const shown = useMemo(() => {
+    const f = filter === 'all' ? items : items.filter((p) => p.type === filter);
+    return here ? [...f].sort((a, b) => haversine(here, a) - haversine(here, b)) : f;
+  }, [items, filter, here]);
   const counts = items.reduce(
-    (acc, s) => ({ ...acc, [stateOf(s)]: acc[stateOf(s)] + 1 }),
+    (acc, p) => ({ ...acc, [stateOf(p)]: acc[stateOf(p)] + 1 }),
     { locked: 0, unlocked: 0, heard: 0 },
   );
 
   return (
-    <View style={styles.container}>
-      <View style={styles.map}>
+    <View style={s.root}>
+      <View style={s.map}>
         <MapView
-          style={StyleSheet.absoluteFill}
+          style={{ flex: 1 }}
           styleURL={MAP_STYLE}
           scaleBarEnabled={false}
           logoPosition={{ bottom: 6, right: 6 }}
           attributionPosition={{ bottom: 6, left: 6 }}>
           <Camera followUserLocation followZoomLevel={15} followPitch={0} />
           <LocationPuck />
-          <SoundmarkPins items={items} onPress={onPin} />
+          <PinMarkers
+            items={shown}
+            onPress={(id) => {
+              const p = items.find((x) => x.id === id);
+              if (p?.type === 'sound' && p.unlocked_at) play(p);
+            }}
+          />
         </MapView>
-        <View style={[styles.legend, { top: insets.top + 8 }]}>
-          {(['locked', 'unlocked', 'heard'] as const).map((k) => (
-            <View key={k} style={styles.legendItem}>
-              <StampDot state={k} />
-              <Text style={styles.legendText}>
-                {STATE_LABEL[k]} {counts[k]}
-              </Text>
-            </View>
-          ))}
+        <View style={[s.legend, { top: insets.top + 8 }]}>
+          <Text style={s.legendText}>◌ locked {counts.locked}</Text>
+          <Text style={s.legendText}>■ ready {counts.unlocked}</Text>
+          <Text style={s.legendText}>✓ heard {counts.heard}</Text>
         </View>
       </View>
 
-      <View style={styles.sheet}>
-        <View style={styles.sheetHead}>
-          <View style={{ flex: 1 }}>
-            <Title eyebrow="Sounds near you">Soundmarks</Title>
-          </View>
-          <Button title="Drop here" onPress={() => router.push('/record')} />
-        </View>
+      <View style={s.sheet}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chips}>
+          {(['all', 'sound', 'photo', 'note'] as const).map((f) => (
+            <Chip
+              key={f}
+              label={f === 'all' ? 'All' : f === 'sound' ? 'Sounds' : f === 'photo' ? 'Photos' : 'Notes'}
+              on={filter === f}
+              onPress={() => setFilter(f)}
+            />
+          ))}
+        </ScrollView>
         <FlatList
-          data={sorted}
-          keyExtractor={(s) => String(s.id)}
+          data={shown}
+          keyExtractor={(p) => String(p.id)}
           contentContainerStyle={{ gap: 8, paddingBottom: 16 }}
-          ListEmptyComponent={
-            <P dim>No clips yet. Drop one here, or tap Clip during a run. Clips unlock when you’re within {UNLOCK_RADIUS_M} m.</P>
+          ListHeaderComponent={
+            <View style={s.head}>
+              <Label>Nearest first</Label>
+              <Button title="Drop here" kind="secondary" onPress={() => router.push('/drop')} style={{ minHeight: 40 }} />
+            </View>
           }
-          renderItem={({ item }) => {
-            const st = stateOf(item);
-            return (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityHint="Long press to delete"
-                onPress={() => onItem(item)}
-                onLongPress={() => onLong(item)}
-                style={({ pressed }) => pressed && { opacity: 0.7 }}>
-                <Ticket serial={item.id} tint={playingId === item.id ? C.accentSoft : undefined}>
-                  <View style={styles.row}>
-                    <StampDot state={st} size={18} />
-                    <View style={{ flex: 1, gap: 2 }}>
-                      <Text style={styles.rowTitle}>
-                        {playingId === item.id ? 'Playing…' : `${Math.round(item.duration_s)}s soundmark`}
-                      </Text>
-                      <Label>
-                        {formatDate(item.created_at)}
-                        {here ? ` · ${formatDistance(haversine(here, item))} away` : ''}
-                      </Label>
-                    </View>
-                    <Label color={STATE_COLOR[st]}>
-                      {st === 'locked' ? 'Locked' : playingId === item.id ? 'Stop' : 'Play'}
-                    </Label>
-                  </View>
-                </Ticket>
-              </Pressable>
-            );
-          }}
+          ListEmptyComponent={
+            // Never an empty map (rule 7): invite the first drop.
+            <P dim>
+              Be the first here. Drop a sound, photo or note; sounds unlock for others within {UNLOCK_RADIUS_M} m.
+            </P>
+          }
+          renderItem={({ item }) => (
+            <PinRow pin={item} away={here ? shortDist(haversine(here, item), units) : undefined} />
+          )}
         />
       </View>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: C.bg },
-  map: { height: '45%', borderBottomWidth: 1, borderBottomColor: C.line },
+const useStyles = makeStyles((c) => ({
+  root: { flex: 1, backgroundColor: c.bg },
+  map: { height: '42%', borderBottomWidth: 1, borderBottomColor: c.line },
   legend: {
     position: 'absolute',
     left: 12,
     flexDirection: 'row',
     gap: 12,
-    backgroundColor: C.panel,
+    backgroundColor: c.panel,
     borderWidth: 1,
-    borderColor: C.line,
+    borderColor: c.line,
     borderRadius: 6,
     paddingHorizontal: 12,
     paddingVertical: 8,
   },
-  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  legendText: { color: C.text, fontFamily: F.mono, fontSize: 12 },
-  sheet: { flex: 1, padding: 16, gap: 12 },
-  sheetHead: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 36 },
-  rowTitle: { color: C.accent, fontFamily: F.serif, fontSize: 18 },
-});
+  legendText: { color: c.text, fontFamily: F.mono, fontSize: 12 },
+  sheet: { flex: 1, padding: 16, gap: 10 },
+  chips: { gap: 8 },
+  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
+}));

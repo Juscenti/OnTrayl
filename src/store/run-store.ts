@@ -1,31 +1,51 @@
 import { create } from 'zustand';
 
+import { getRoute } from '@/db/routes';
+import { getPoints, getRun } from '@/db/runs';
+import type { Route, Run, RunType } from '@/db/types';
 import { say } from '@/lib/cues';
-import { getPoints, getRun, type Run } from '@/lib/db';
 import { haversine, type TrackPoint } from '@/lib/geo';
-import { describeGap, gap, makeGhost, type Ghost } from '@/lib/ghost';
-import { onTrackPoints, pauseRun, resumeIfActive, startRun, stopRun } from '@/lib/tracking';
+import { gap, makeRaceGhost, type Ghost } from '@/lib/ghost';
+import { onTrack, pauseRun, resumeIfActive, startRun, stopRun } from '@/lib/tracking';
+import { useSettings } from '@/store/settings';
 
-const CUE_EVERY_M = 500;
+const CUE_EVERY_M = 1000;
+
+export type StartOpts = {
+  type?: RunType;
+  routeId?: number | null;
+  ghostRunId?: number | null;
+  partnerId?: string | null;
+  partnerName?: string | null;
+};
 
 type RunState = {
   run: Run | null;
-  points: TrackPoint[];
+  points: TrackPoint[]; // moving points, with seg for drawing
   distance: number;
   lastFix: TrackPoint | null;
   ghost: Ghost | null;
-  lastCueAt: number; // metres at last spoken cue
+  route: Route | null;
+  lastCueAt: number;
   wasAhead: boolean | null;
   hydrate: () => Promise<void>;
-  start: (opts?: { routeId?: number | null; ghostRunId?: number | null }) => Promise<void>;
-  togglePause: () => Promise<void>;
+  start: (opts?: StartOpts) => Promise<void>;
+  pause: () => Promise<void>;
+  resume: () => Promise<void>;
   stop: () => Promise<number | null>;
-  elapsedMs: (now?: number) => number;
+  /** Moving time so far (pauses excluded). */
+  movingMs: (now?: number) => number;
+  /** Race clock and distance, from the start line (ghost races) or the run start. */
+  race: (now?: number) => { ms: number; m: number; started: boolean };
 };
 
-async function loadGhost(run: Run | null) {
-  if (!run?.ghost_run_id) return null;
-  return makeGhost(run.ghost_run_id, await getPoints(run.ghost_run_id));
+async function loadExtras(run: Run | null) {
+  if (!run) return { ghost: null, route: null };
+  const route = run.route_id ? await getRoute(run.route_id) : null;
+  if (!run.ghost_run_id) return { ghost: null, route };
+  const ghostRun = await getRun(run.ghost_run_id);
+  const ghost = makeRaceGhost(run.ghost_run_id, await getPoints(run.ghost_run_id), ghostRun?.race_offset_ms ?? null);
+  return { ghost, route };
 }
 
 export const useRunStore = create<RunState>((set, get) => ({
@@ -34,6 +54,7 @@ export const useRunStore = create<RunState>((set, get) => ({
   distance: 0,
   lastFix: null,
   ghost: null,
+  route: null,
   lastCueAt: 0,
   wasAhead: null,
 
@@ -41,71 +62,95 @@ export const useRunStore = create<RunState>((set, get) => ({
     const run = await resumeIfActive();
     if (!run) return;
     const points = await getPoints(run.id);
-    set({ run, points, distance: run.distance_m, ghost: await loadGhost(run), lastCueAt: run.distance_m });
+    set({ run, points, distance: run.distance_m, lastCueAt: Math.floor(run.distance_m / CUE_EVERY_M) * CUE_EVERY_M, ...(await loadExtras(run)) });
   },
 
-  start: async (opts) => {
+  start: async (opts = {}) => {
     const id = await startRun(opts);
     const run = await getRun(id);
-    set({ run, points: [], distance: 0, lastFix: null, ghost: await loadGhost(run), lastCueAt: 0, wasAhead: null });
-    say(run?.ghost_run_id ? 'Run started. Your ghost is running too.' : 'Run started.');
+    const extras = await loadExtras(run);
+    set({ run, points: [], distance: 0, lastFix: null, lastCueAt: 0, wasAhead: null, ...extras });
+    if (extras.ghost && extras.route) say(`Run started. Head to the ${extras.route.name} start line; your ghost waits there.`);
+    else say('Run started.');
   },
 
-  togglePause: async () => {
+  pause: async () => {
     const { run } = get();
-    if (!run) return;
-    const pausing = !run.paused_at;
-    await pauseRun(run.id, pausing);
+    if (!run || run.paused_at) return;
+    await pauseRun(run.id, true);
     set({ run: await getRun(run.id) });
-    say(pausing ? 'Paused.' : 'Resumed.');
+    say('Paused.');
+  },
+
+  resume: async () => {
+    const { run } = get();
+    if (!run || !run.paused_at) return;
+    await pauseRun(run.id, false);
+    set({ run: await getRun(run.id) });
+    say('Resumed.');
   },
 
   stop: async () => {
     const { run } = get();
     if (!run) return null;
     await stopRun(run.id);
-    set({ run: null, points: [], distance: 0, ghost: null, lastFix: null });
-    say('Run saved.');
+    set({ run: null, points: [], distance: 0, ghost: null, route: null, lastFix: null });
     return run.id;
   },
 
-  elapsedMs: (now = Date.now()) => {
+  movingMs: (now = Date.now()) => {
     const { run } = get();
     if (!run) return 0;
     const pausedNow = run.paused_at ? now - run.paused_at : 0;
     return Math.max(0, now - run.started_at - run.paused_ms - pausedNow);
   },
+
+  race: (now = Date.now()) => {
+    const { run, distance } = get();
+    const ms = get().movingMs(now);
+    if (!run?.ghost_run_id) return { ms, m: distance, started: true };
+    if (run.race_offset_ms == null) return { ms: 0, m: 0, started: false };
+    return { ms: Math.max(0, ms - run.race_offset_ms), m: Math.max(0, distance - (run.race_offset_m ?? 0)), started: true };
+  },
 }));
 
-// Feed points from the background task into the store, and speak cues.
-onTrackPoints((accepted, raw) => {
+/** Feed tracker events into the store, and speak cues (every 1 km, and on lead changes). */
+onTrack(({ accepted, raw, run }) => {
   const s = useRunStore.getState();
-  if (!s.run) return;
-  let distance = s.distance;
-  let prev = s.points[s.points.length - 1] ?? null;
-  for (const p of accepted) {
-    if (prev) distance += haversine(prev, p);
-    prev = p;
-  }
+  if (!s.run || s.run.id !== run.id) return;
   const points = accepted.length ? [...s.points, ...accepted] : s.points;
-  useRunStore.setState({ points, distance, lastFix: raw ?? s.lastFix });
+  useRunStore.setState({ run, points, distance: run.distance_m, lastFix: raw ?? s.lastFix });
 
-  if (!s.ghost || s.run.paused_at) {
-    if (distance - s.lastCueAt >= CUE_EVERY_M) {
-      useRunStore.setState({ lastCueAt: distance - (distance % CUE_EVERY_M) });
-      say(`${(distance / 1000).toFixed(1)} kilometres.`);
-    }
+  const distance = run.distance_m;
+  const unitKm = useSettings.getState().units === 'km';
+  const cueEvery = unitKm ? CUE_EVERY_M : 1609.344;
+  const cue = () => {
+    const n = Math.floor(distance / cueEvery);
+    useRunStore.setState({ lastCueAt: n * cueEvery });
+    return `${n} ${unitKm ? (n === 1 ? 'kilometre' : 'kilometres') : n === 1 ? 'mile' : 'miles'}.`;
+  };
+
+  const { ghost } = useRunStore.getState();
+  const r = useRunStore.getState().race();
+  if (!ghost || !r.started || run.paused_at) {
+    if (distance - s.lastCueAt >= cueEvery) say(cue());
     return;
   }
 
-  const g = gap(s.ghost, s.elapsedMs(), distance);
+  const g = gap(ghost, r.ms, r.m);
   const ahead = g.metres >= 0;
   const leadChanged = s.wasAhead != null && ahead !== s.wasAhead && Math.abs(g.metres) > 5;
   if (leadChanged) {
-    say(ahead ? 'You passed your ghost!' : 'Your ghost just passed you.');
-  } else if (distance - s.lastCueAt >= CUE_EVERY_M) {
-    say(`${(distance / 1000).toFixed(1)} kilometres. ${describeGap(g.metres, g.seconds)}.`);
-    useRunStore.setState({ lastCueAt: distance - (distance % CUE_EVERY_M) });
+    say(ahead ? 'You took the lead.' : 'Your ghost took the lead.');
+  } else if (distance - s.lastCueAt >= cueEvery) {
+    const secs = g.seconds == null ? null : Math.round(Math.abs(g.seconds));
+    say(`${cue()} ${secs != null ? `${secs} seconds` : `${Math.round(Math.abs(g.metres))} metres`} ${ahead ? 'ahead' : 'behind'}.`);
   }
   if (Math.abs(g.metres) > 5 || s.wasAhead == null) useRunStore.setState({ wasAhead: ahead });
 });
+
+/** Distance from a point to the start of the route being raced (for the "head to the line" banner). */
+export function metresToStart(route: Route | null, at: { lat: number; lng: number } | null) {
+  if (!route || !at) return null;
+  return haversine(at, { lat: route.start_lat, lng: route.start_lng });
+}

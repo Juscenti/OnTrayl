@@ -147,7 +147,7 @@ export async function setPaused(runId: number, paused: boolean, by: 'user' | 'au
     );
   } else {
     await db.runAsync(
-      'UPDATE runs SET paused_ms = paused_ms + (? - paused_at), paused_at = NULL, paused_by = NULL WHERE id = ? AND paused_at IS NOT NULL',
+      'UPDATE runs SET paused_ms = paused_ms + (? - paused_at), paused_at = NULL, paused_by = NULL, seg = seg + 1 WHERE id = ? AND paused_at IS NOT NULL',
       now,
       runId,
     );

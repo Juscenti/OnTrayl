@@ -112,6 +112,8 @@ const MIGRATIONS: string[] = [
     radius_m REAL NOT NULL
   );
   `,
+  // 2: segment counter on runs (bumped on every resume, stamped on each point)
+  `ALTER TABLE runs ADD COLUMN seg INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 // Connection pragmas: WAL can't be switched inside a transaction, and foreign keys are per connection.

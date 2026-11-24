@@ -73,7 +73,6 @@ export default function RootLayout() {
         <Stack.Protected guard={!!user}>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="run/[id]" options={{ title: 'Run' }} />
-          <Stack.Screen name="record" options={{ title: 'New soundmark', presentation: 'modal' }} />
           <Stack.Screen
             name="goal"
             options={{ title: 'Weekly goal', presentation: 'formSheet', sheetAllowedDetents: [0.6, 0.9], sheetGrabberVisible: true }}
