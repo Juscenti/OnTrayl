@@ -11,6 +11,7 @@ import { usePins } from '@/lib/pins';
 import { clock, distNum, gapSeconds, pace, paceUnit, shortDist, unitLabel } from '@/lib/units';
 import { metresToStart, useRunStore } from '@/store/run-store';
 import { useSettings } from '@/store/settings';
+import { useTogether } from '@/store/together';
 import { F, makeStyles, useTheme } from '@/theme';
 
 import { Button, HoldButton, Label, P, Stamp, Stat } from './kit';
@@ -45,6 +46,8 @@ export function RunMap() {
   const pins = usePins((st) => st.items);
   const zones = usePrivacyZones((st) => st.zones);
   const now = useTick(run != null);
+  const tg = useTogether();
+  const together = tg.phase === 'running' ? tg : null;
 
   useEffect(() => {
     Location.requestForegroundPermissionsAsync().then(({ status }) =>
@@ -59,6 +62,13 @@ export function RunMap() {
   const toStart = ghost && !r.started ? metresToStart(route, lastFix) : null;
   const paused = !!run?.paused_at;
 
+  // Live partner: gap in metres, and roughly in seconds at my current pace (+ = I'm ahead).
+  const palM = together?.partnerProgress?.distance_m ?? null;
+  const myPace = distance > 10 ? moving / 1000 / distance : null;
+  const palGapM = palM != null ? distance - palM : null;
+  const palGapS = palGapM != null && myPace ? palGapM * myPace : null;
+  const palTotal = together?.room?.targetM ?? Math.max(1000, (Math.max(distance, palM ?? 0) * 1.25) | 0);
+
   async function end() {
     if (!run || ending) return;
     setEnding(true);
@@ -66,6 +76,13 @@ export function RunMap() {
       const id = await stop();
       if (!id) return;
       const out = await processFinishedRun(id);
+      if (together) {
+        await together.finished(id);
+        if (useTogether.getState().phase === 'after') {
+          router.push('/together/after');
+          return;
+        }
+      }
       router.push({ pathname: '/run/[id]', params: { id: String(id), how: out.how ?? '' } });
     } catch (e) {
       Alert.alert('Could not save the run', String(e));
@@ -80,8 +97,14 @@ export function RunMap() {
     <View style={[s.screen, { paddingTop: insets.top + 6 }]}>
       {/* What you're racing */}
       <View style={s.head}>
-        <Label>{route ? (ghost ? 'Racing on' : 'Running on') : 'Solo run'}</Label>
-        {route ? <Text style={s.routeName}>{route.name}</Text> : null}
+        <Label>{together ? 'Running with' : route ? (ghost ? 'Racing on' : 'Running on') : 'Solo run'}</Label>
+        {together ? (
+          <Text style={s.routeName}>
+            {together.partner?.name ?? 'your partner'} <Text style={{ color: c.pal }}>■</Text>
+          </Text>
+        ) : route ? (
+          <Text style={s.routeName}>{route.name}</Text>
+        ) : null}
       </View>
 
       {ghost && !r.started ? (
@@ -108,6 +131,21 @@ export function RunMap() {
             {shortDist(ghostGap.metres, units)} {ghostGap.metres >= 0 ? 'ahead' : 'behind'}
           </Text>
         </View>
+      ) : together ? (
+        <View style={s.gapBox} accessible accessibilityLiveRegion="polite">
+          <Label>vs {together.partner?.name ?? 'partner'} · live</Label>
+          <Text
+            style={[s.gapBig, { color: palGapM == null ? c.dim : palGapM >= 0 ? c.ahead : c.behind }]}
+            numberOfLines={1}
+            adjustsFontSizeToFit>
+            {palGapM == null ? '—' : palGapS != null ? gapSeconds(palGapS) : shortDist(palGapM, units)}
+          </Text>
+          <Text style={[s.gapSub, { color: c.pal }]}>
+            {palGapM == null
+              ? 'Waiting for their first update…'
+              : `${together.partner?.name ?? 'They'} is ${shortDist(palGapM, units)} ${palGapM >= 0 ? 'behind' : 'ahead'}`}
+          </Text>
+        </View>
       ) : (
         <Text style={s.soloTime} accessibilityLabel={`Moving time ${clock(moving / 1000)}`}>
           {clock(moving / 1000)}
@@ -116,6 +154,8 @@ export function RunMap() {
 
       {ghost && r.started ? (
         <SharedTrack totalM={ghost.totalM} youM={r.m} ghostM={ghostGap?.ghost.distance ?? 0} units={units} />
+      ) : together ? (
+        <SharedTrack totalM={palTotal} youM={distance} palM={palM} palName={together.partner?.name} units={units} />
       ) : null}
 
       <View style={s.stats}>
