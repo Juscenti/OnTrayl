@@ -1,7 +1,7 @@
 import * as Location from 'expo-location';
 import { router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { FlatList, ScrollView, Text, View } from 'react-native';
+import { Alert, FlatList, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button, Chip, Label, P } from '@/components/kit';
@@ -66,7 +66,10 @@ export default function PinsScreen() {
             items={shown}
             onPress={(id) => {
               const p = items.find((x) => x.id === id);
-              if (p?.type === 'sound' && p.unlocked_at) play(p);
+              if (!p || !p.unlocked_at) return;
+              if (p.type === 'photo') router.push({ pathname: '/photo/[id]', params: { id: String(p.id) } });
+              else if (p.type === 'sound')
+                play(p).catch((e) => Alert.alert('Could not play it', e instanceof Error ? e.message : String(e)));
             }}
           />
         </MapView>

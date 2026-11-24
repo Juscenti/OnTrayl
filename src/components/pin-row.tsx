@@ -1,8 +1,10 @@
 import { Image } from 'expo-image';
+import { router } from 'expo-router';
+import { useState } from 'react';
 import { Alert, Pressable, Text, View } from 'react-native';
 
 import type { Pin } from '@/db/types';
-import { stateOf, UNLOCK_RADIUS_M, usePins } from '@/lib/pins';
+import { fileExists, MissingFileError, stateOf, UNLOCK_RADIUS_M, usePins } from '@/lib/pins';
 import { relativeTime } from '@/lib/time';
 import { F, makeStyles, useTheme } from '@/theme';
 
@@ -22,14 +24,25 @@ export function PinRow({ pin, away, clipped }: { pin: Pin; away?: string; clippe
   const st = stateOf(pin);
   const playing = playingId === pin.id;
 
+  const [ratio, setRatio] = useState<number | null>(null);
+  const [photoFailed, setPhotoFailed] = useState(false);
+  const fileMissing = pin.type !== 'note' && !fileExists(pin.file_uri);
+
   function onPress() {
+    if (pin.type === 'photo') {
+      if (st !== 'locked') router.push({ pathname: '/photo/[id]', params: { id: String(pin.id) } });
+      return;
+    }
     if (pin.type !== 'sound') return;
     if (st === 'locked') {
       Alert.alert('Locked', `Go to this spot to unlock it. It opens within ${UNLOCK_RADIUS_M} m${away ? `; you're ${away} away` : ''}.`);
       return;
     }
     if (playing) stopPlayback();
-    else play(pin);
+    else
+      play(pin).catch((e) =>
+        Alert.alert(e instanceof MissingFileError ? 'Sound missing' : 'Could not play it', e instanceof Error ? e.message : String(e)),
+      );
   }
 
   function onLong() {
@@ -66,7 +79,24 @@ export function PinRow({ pin, away, clipped }: { pin: Pin; away?: string; clippe
       </View>
       {pin.type === 'photo' && pin.file_uri && st !== 'locked' ? (
         <Taped>
-          <Image source={{ uri: pin.file_uri }} style={s.thumb} contentFit="cover" accessibilityIgnoresInvertColors />
+          {/* Keeps the photo's own proportions: no square crop. */}
+          {photoFailed || fileMissing ? (
+            <View style={[s.thumb, s.thumbMissing]}>
+              <Text style={s.thumbMissingText}>missing</Text>
+            </View>
+          ) : (
+            <Image
+              source={{ uri: pin.file_uri }}
+              style={ratio && ratio < 1 ? { height: 64, width: 64 * ratio } : { width: 64, height: 64 / (ratio ?? 4 / 3) }}
+              contentFit="contain"
+              onLoad={(e) => {
+                const { width, height } = e.source;
+                if (width && height) setRatio(width / height);
+              }}
+              onError={() => setPhotoFailed(true)}
+              accessibilityIgnoresInvertColors
+            />
+          )}
         </Taped>
       ) : null}
       <View style={{ flex: 1, gap: 2 }}>
@@ -78,7 +108,11 @@ export function PinRow({ pin, away, clipped }: { pin: Pin; away?: string; clippe
         </Label>
       </View>
       {pin.type === 'sound' ? (
-        <Label color={st === 'locked' ? c.dim : c.accentInk}>{st === 'locked' ? 'Locked' : playing ? 'Stop' : 'Play'}</Label>
+        <Label color={st === 'locked' || fileMissing ? c.dim : c.accentInk}>
+          {st === 'locked' ? 'Locked' : fileMissing ? 'Missing' : playing ? 'Stop' : 'Play'}
+        </Label>
+      ) : pin.type === 'photo' && st !== 'locked' && !fileMissing ? (
+        <Label color={c.accentInk}>View</Label>
       ) : null}
     </Pressable>
   );
@@ -103,6 +137,8 @@ const useStyles = makeStyles((c) => ({
   ready: { borderColor: c.brick, backgroundColor: c.unlocked },
   heard: { borderColor: c.panel, backgroundColor: c.heard },
   glyph: { color: c.text, fontSize: 13 },
-  thumb: { width: 48, height: 48, borderRadius: 4 },
+  thumb: { width: 64, height: 48 },
+  thumbMissing: { backgroundColor: c.panelHi, alignItems: 'center', justifyContent: 'center' },
+  thumbMissingText: { color: c.dim, fontFamily: F.mono, fontSize: 10 },
   title: { color: c.text, fontFamily: F.body, fontSize: 16 },
 }));

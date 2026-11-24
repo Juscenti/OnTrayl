@@ -37,7 +37,7 @@ export const useProfile = create<State>((set, get) => ({
     const u = useAuth.getState().user;
     if (!u) return;
     const old = get().profile?.avatar_uri;
-    const uri = pickedUri ? keepFile(pickedUri, 'avatars', `${u.id}-${Date.now()}`) : null;
+    const uri = pickedUri ? await keepFile(pickedUri, 'avatars', `${u.id}-${Date.now()}`) : null;
     await saveProfile(u.id, { avatar_uri: uri });
     if (old) {
       try {

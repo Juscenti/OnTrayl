@@ -22,11 +22,12 @@ export async function pickPhoto(fromCamera: boolean, square = false): Promise<st
 }
 
 /** Copy a picked file into the app's documents folder under `dir`, returning the new uri. */
-export function keepFile(uri: string, dir: string, name: string) {
+export async function keepFile(uri: string, dir: string, name: string) {
   const d = new Directory(Paths.document, dir);
   if (!d.exists) d.create({ intermediates: true });
   const ext = uri.split('.').pop()?.split('?')[0] || 'jpg';
   const dest = new File(d, `${name}.${ext}`);
-  new File(uri).copy(dest);
+  await new File(uri).copy(dest); // async in SDK 58
+  if (!dest.exists) throw new Error('Could not save the photo. Try again.');
   return dest.uri;
 }

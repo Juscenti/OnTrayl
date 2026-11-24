@@ -83,6 +83,7 @@ export default function RootLayout() {
           <Stack.Screen name="settings" options={{ title: 'Settings', headerShown: false }} />
           <Stack.Screen name="security" options={{ title: 'Security', headerShown: false }} />
           <Stack.Screen name="profile-edit" options={{ title: 'Edit profile', presentation: 'modal' }} />
+          <Stack.Screen name="photo/[id]" options={{ title: 'Photo', headerShown: false, presentation: 'fullScreenModal' }} />
           <Stack.Screen
             name="run-solo"
             options={{ title: 'Run solo', headerShown: false, presentation: 'formSheet', sheetAllowedDetents: [0.8, 1], sheetGrabberVisible: true, sheetCornerRadius: 22 }}

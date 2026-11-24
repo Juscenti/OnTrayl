@@ -33,6 +33,22 @@ const pinsDir = () => {
   return dir;
 };
 
+/** The pin's file isn't on this phone any more (e.g. pins saved before the copy fix). */
+export class MissingFileError extends Error {
+  constructor() {
+    super('This pin’s file is missing on this phone, so it can’t be played. You can delete it and drop it again.');
+  }
+}
+
+export function fileExists(uri: string | null) {
+  if (!uri) return false;
+  try {
+    return new File(uri).exists;
+  } catch {
+    return false;
+  }
+}
+
 export class SpeedGateError extends Error {
   constructor() {
     super('Looks like you’re in a vehicle. Dropping is paused above 25 km/h.');
@@ -95,7 +111,10 @@ export const usePins = create<Store>((set, get) => ({
       const src = new File(p.fileUri);
       const ext = p.fileUri.split('.').pop()?.split('?')[0] || (p.type === 'photo' ? 'jpg' : 'm4a');
       const dest = new File(pinsDir(), `${p.type}-${Date.now()}.${ext}`);
-      src.copy(dest);
+      // copy() is async in SDK 58: wait for it, and check the file really landed, before
+      // touching the original. (Deleting first is what left earlier pins with missing files.)
+      await src.copy(dest);
+      if (!dest.exists) throw new Error('Could not save the file. Try again.');
       try {
         src.delete();
       } catch {
@@ -141,6 +160,7 @@ export const usePins = create<Store>((set, get) => ({
 
   play: async (p) => {
     if (p.type !== 'sound' || !p.unlocked_at || !p.file_uri) return;
+    if (!fileExists(p.file_uri)) throw new MissingFileError();
     get().stopPlayback();
     await duck(); // pins duck the runner's music, never stop it (rule 3)
     player = createAudioPlayer({ uri: p.file_uri });

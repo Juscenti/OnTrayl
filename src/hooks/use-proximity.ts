@@ -24,7 +24,7 @@ export function useProximity(enabled = true) {
     checkProximity(lastFix).then((fresh) => {
       const sound = fresh.find((p) => p.type === 'sound');
       if (fresh.length) tap();
-      if (sound) play({ ...sound, unlocked_at: Date.now() });
+      if (sound) play({ ...sound, unlocked_at: Date.now() }).catch(() => {}); // missing file: skip quietly mid-run
     });
   }, [running, lastFix, checkProximity, play]);
 
