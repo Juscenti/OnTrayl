@@ -43,16 +43,18 @@ Read the PDF before building any screen. If you can't read PDFs directly, extrac
 
 ---
 
-## 2. Current state of the repo
+## 2. Current state of the repo (updated 2026-11-24)
 
-- Expo SDK 58, React Native 0.88, Expo Router with routes in `src/app/`, TypeScript.
-- Installed: `expo-dev-client`, `expo-location`, `expo-task-manager`, `expo-sqlite`, `expo-audio`, `@rnmapbox/maps`.
-- `app.json` already has the `@rnmapbox/maps`, `expo-location` (background + foreground service enabled), `expo-sqlite` and `expo-audio` plugins, plus Android permissions for location, background location, audio recording, foreground services and notifications.
-- `src/components/run-map.tsx` shows a dark Mapbox map that follows the user's location. `src/app/index.tsx` renders it.
-- Tabs (`src/components/app-tabs.tsx`) are still the template's "Run" and "Explore".
-- `android/` exists from a prebuild. Per `AGENTS.md`, never hand-edit it. Change native config through `app.json` and config plugins.
-- Test device: **Android phone** on a Windows PC. Build with `npx expo run:android` or `eas build --profile development --platform android`.
-- No backend yet.
+- Expo SDK 58, React Native 0.88, Expo Router (routes in `src/app/`), TypeScript, React Compiler.
+- **App flow:** native splash → V1 zine intro (≤1.5 s, never blocks) → logged out ? Welcome / Log in / Sign up : tabs. Guarded with `Stack.Protected`; the session persists.
+- **Tabs:** Run (Home, or the in-run screen during a run) · History (run log + routes) · Sounds (pins map: sounds, photos, notes) · You (Settings). The user likes this tab bar; keep it.
+- **Data:** `src/db/` (expo-sqlite, `trayl.db`, migrations via `PRAGMA user_version`): settings, runs, run_points (paused flag + segment), routes, pins, notifications, friends, privacy_zones. All queries live there. Pure stat maths is in `src/lib/stats.ts`, route matching in `src/lib/route-match.ts`, units in `src/lib/units.ts`; tested with jest-expo (`npm test`).
+- **Auth:** `src/lib/auth` exposes an `AuthService`. Supabase Auth when configured; otherwise a local stub (TODO-marked, not secure). A dev toggle switches between them.
+- **Realtime:** `src/lib/realtime` exposes a `RealtimeService`. `mock.ts` simulates a partner; `supabase-realtime.ts` uses presence + broadcast (written, not yet tested with two phones). The together store (`src/store/together.ts`) is the only consumer.
+- **Maps:** `src/components/mapbox.tsx` uses Mapbox in dev builds and react-native-maps (Apple Maps) in Expo Go.
+- **Backend:** Supabase project `vflznkxtrteulxbozzhm` (PostGIS, RLS, private `soundmarks` bucket). Sync uploads finished runs and sound pins only.
+- `android/` and `ios/` are generated (CNG). Never hand-edit; configure through `app.json` and config plugins.
+- Testing: EAS development build on an Android phone (local Gradle hits the Windows path limit), or Expo Go over a tunnel (`npx expo start --go --tunnel`) on iOS. Expo Go can't do background location or Mapbox.
 
 ---
 
@@ -70,33 +72,39 @@ Read the PDF before building any screen. If you can't read PDFs directly, extrac
 
 ## 4. Design system
 
-Dark only. The app is used outdoors, often mid-run, so contrast and size matter more than decoration.
+**Supersedes the old dark-only direction.** The merged look blends the three concepts in `docs/design/`:
+- **Splash and logged-out screens: V1 (zine)** — torn paper, brick sheet, forest-green corner, Special Elite typewriter title, stamped ticket buttons.
+- **Everything else: V2 cream paper + V3 forest-green accents.** Green is an accent, never the dark-mode background.
+- **Light mode = beige paper. Dark mode = warm brown** (it must never read as grey). Follows the system theme by default, with an override in Settings.
+- Never use the words "single player" or "multiplayer" anywhere in the UI.
 
-### Colours (sampled from the mockups)
-| Token | Hex | Use |
-| --- | --- | --- |
-| `bg` | `#111216` | Screen background |
-| `surface` | `#191C21` | Cards, panels |
-| `surfaceAccent` | `#1A2133` | Highlighted cards (e.g. "Soundmark in 80 m") |
-| `you` | `#77A5FD` | You, primary buttons, "ahead" |
-| `pal` | `#F1A559` | Live pal, streaks, secondary highlights |
-| `ghost` | pale grey (~`#C9CDD4`) | Ghost markers and lines |
-| `text` | white | Primary text |
-| `textMuted` | grey (~`#8A8F98`) | Labels, units |
+### Colours (`src/theme/index.ts`)
+| Token | Light | Dark | Use |
+| --- | --- | --- | --- |
+| `bg` | `#F1EADB` paper | `#221C16` | Screen background |
+| `panel` | `#F8F3E7` | `#2C241C` | Cards |
+| `line` | `#D6C9AE` | `#4B3E31` | Hairlines, perforations |
+| `text` | `#1C2A22` | `#F1E8D6` | Ink |
+| `accent` | `#1E4D3A` hunter | `#3F7A5A` | You, primary buttons |
+| `accentInk` | `#1E4D3A` | `#93C6A3` | Green text on the background |
+| `brick` / `behind` | `#B5452B` | `#D0674B` / `#E58468` | Behind, record, small rules |
+| `mustard` | `#D8A32E` | `#E2B24C` | Ready pins, stars |
+| `pal` | `#C7702E` | `#E99A55` | Live partner (square) |
+| `ghost` | `#8A8272` | `#A99C85` | Ghost (hollow, dashed) |
 
-Pick a red or warm tone for "behind" that's clearly different from `pal` orange.
+Fonts: Oswald (big numbers), Newsreader (serif headings/body), IBM Plex Mono (typewriter labels), Special Elite (zine screens). Use `makeStyles((c) => …)` and the kit in `src/components/kit.tsx` (Button, HoldButton, Tile, Ticket, Stamp, Title, Label, Segmented, Chip, SettingRow, Toggle).
 
 ### Marker legend (UI rule from page 2)
 Shape and fill differ as well as colour, so colour-blind runners and runners in bright sun can tell them apart:
-- **You:** blue, solid circle
+- **You:** forest green, solid circle
 - **Ghost:** pale grey, hollow, dashed outline
 - **Live pal:** orange, square
 
 ### Type and layout
 - Big numbers carry the screen. The race gap (e.g. `+4.2s`) is the largest element on the run screen.
 - Stats are shown as number with unit underneath (`3.42` / `km`).
-- Cards have rounded corners and sit on `surface`.
-- Bottom tab bar: **Run · Map · Activities · You**.
+- Cards have rounded corners and sit on `panel`; V1 tickets (perforated stub + serial number) for list items.
+- Bottom tab bar: **Run · History · Sounds · You** (keep it).
 
 ### The 12 UI rules (page 2, summarised; follow them)
 1. **One glanceable number: the gap.** Lead with seconds (`+4.2s`), coloured for ahead or behind, with metres underneath. Never only an ETA.
@@ -118,12 +126,14 @@ Shape and fill differ as well as colour, so colour-blind runners and runners in 
 
 Build them roughly in this order. Match the PDF page layouts, but working beats pixel-perfect.
 
-### Run tab: Home (PDF page 6)
-- Greeting ("Ready to run?") and a "This week" card: time run, runs, distance, a goal progress bar and the streak.
-- **"How do you want to run?"** grid with four tiles: **Solo** (just track it), **Race a ghost** (PB, last or friend), **Run with a pal** (room code), **Matchup** (race a stranger live). Matchup and pal can show "Coming soon" until the live layer exists.
-- Feed items such as "@ana_s beat your ghost → Rematch" and "2 new soundmarks nearby → Map".
-- Safety line ("Safety link goes to Mom when you start"). This can be a stub at first.
-- Large **Start run** button at the bottom.
+### Run tab: Home — BUILT (this order is fixed)
+1. Header: greeting with day and time ("Tuesday, 6:12am"). Nothing on the right: no settings icon, no map.
+2. Four stat tiles for this week (week_start setting): distance, runs, avg pace (moving time ÷ distance), avg run time. "—" with no runs.
+3. Weekly goal: TIME by default ("3h 12m of 4h") or distance, with a progress bar; tap opens the goal sheet.
+4. Weekly streak: consecutive weeks with the goal met. The current week counts once met; an unfinished week doesn't break it. Current and best.
+5. **Run Solo** ("Race your past self") and **Run Together** ("Friends or a new running partner"), 72 px+.
+6. "Drop something here" (sound, photo or note, no run needed).
+7. Notifications at the bottom: latest 3 + View all. Only this area scrolls.
 
 ### In-run screen (PDF page 3)
 - Header: "Racing on Riverside Loop", plus a menu.
@@ -162,17 +172,17 @@ Build them roughly in this order. Match the PDF page layouts, but working beats 
 - Bar chart: hours per week for the last 8 weeks, with a goal line.
 - Recent runs list, each tagged by type (Ghost race, Matchup, Live with pal, Solo) with distance, time, pace and the result line.
 
-### You tab (PDF page 11)
-- Avatar, username, "Running since…", league, friends and following counts.
-- Totals: time, avg per week, distance, runs.
-- Personal bests: 1K, 5K, 10K, Half.
-- "Across the three layers": ghosts beaten, soundmarks found and dropped, live runs and matchup wins.
-- Badges.
-- Settings rows: privacy zones, safety contacts, connected devices.
+### You tab — BUILT as Settings (settings live only here)
+Account (log out, sync), Appearance (System/Light/Dark, applies instantly), Units (km/mi, default from region), Weekly goal (type + amount), Week starts on, Auto-pause, Privacy zones (working), Safety contact (placeholder), Dev section (seed sample runs, clear data, mock realtime, local accounts). Later: PBs, layer stats and badges from PDF page 11.
+
+### Built since the original brief
+- Run Solo sheet: free run, or race a route (starred first) vs Best / Last / a specific run.
+- Run Together: friends room (6-character code, lobby, host starts, synced 3-2-1) and new-partner matchup (distance, pace band, Ready / Skip / Report-block). Shared track; progress only, never coordinates. Mutual "Run again sometime?" creates a friend.
+- Pause sheet: Resume · Drop a sound · Take a photo · Add a note · End run (hold).
 
 ### Later screens (do not build yet)
-- Matchup setup (page 7) and Match found lobby (page 8), in Phase 5.
-- Watch apps (page 12): need a native watchOS and Wear OS app. A much later phase.
+- Activities stats screen (page 9), Route detail with leaderboard (page 5), share card.
+- Watch apps (page 12): need native watchOS and Wear OS apps. A much later phase.
 
 ---
 
@@ -271,9 +281,8 @@ These are what nobody else ships. Design data models so they're easy to add:
 
 ---
 
-## 9. First task for you
-1. Read `AGENTS.md`, this brief and the PDF.
-2. Set up the design tokens from section 4 in `src/constants/theme.ts`, and force dark mode.
-3. Replace the template tabs with **Run · Map · Activities · You**, using placeholder screens.
-4. Build Phase 1 (tracking, background location, local storage, run history) and the basic Run home and In-run screens.
-5. Lint, typecheck, and tell me exactly how to test it on my Android phone.
+## 9. Status and next steps
+
+Done (Nov 2026): the full flow from launch to settings above, in commits per step. Known stubs and TODOs are marked `TODO(area)` in the code: auth stub security, push notifications, pin-nearby notifications (backend), photo/note/route sync, report/block moderation, a server clock for countdowns, safety contacts, iOS Live Activities.
+
+Next candidates: Activities screen, Route detail + leaderboard, real-world testing of route matching, auto-pause and the Supabase realtime path with two phones.
