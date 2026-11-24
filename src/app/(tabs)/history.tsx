@@ -4,6 +4,7 @@ import { Alert, FlatList, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button, Label, P, Segmented, Ticket, Title } from '@/components/kit';
+import { useTabBarSpace } from '@/hooks/use-tab-bar-space';
 import { deleteRoute, listRoutes, setStarred } from '@/db/routes';
 import { listRuns } from '@/db/runs';
 import type { RouteSummary, RunType, RunWithRoute } from '@/db/types';
@@ -22,6 +23,7 @@ const TYPE_LABEL: Record<RunType, string> = {
 /** Run log: every run as a ticket, and saved routes (starred first). */
 export default function HistoryScreen() {
   const insets = useSafeAreaInsets();
+  const tabSpace = useTabBarSpace();
   const s = useStyles();
   const c = useTheme();
   const units = useSettings((st) => st.units);
@@ -57,7 +59,7 @@ export default function HistoryScreen() {
         <FlatList
           data={runs}
           keyExtractor={(r) => String(r.id)}
-          contentContainerStyle={s.list}
+          contentContainerStyle={[s.list, { paddingBottom: tabSpace }]}
           ListEmptyComponent={<P dim>No runs yet. Tap Run Solo on the Run tab.</P>}
           renderItem={({ item }) => (
             <Pressable
@@ -89,7 +91,7 @@ export default function HistoryScreen() {
         <FlatList
           data={routes}
           keyExtractor={(r) => String(r.id)}
-          contentContainerStyle={s.list}
+          contentContainerStyle={[s.list, { paddingBottom: tabSpace }]}
           ListEmptyComponent={
             <P dim>No saved routes. Run the same loop twice, or open a run and tap “Save as a route”.</P>
           }

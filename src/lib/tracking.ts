@@ -46,7 +46,12 @@ async function checkStartLine(run: Run, p: TrackPoint, distanceNow: number) {
   if (!run.ghost_run_id || run.race_offset_ms != null || !run.route_id) return run;
   const route = await getRoute(run.route_id);
   if (!route) return run;
-  const toStart = haversine(p, { lat: route.start_lat, lng: route.start_lng });
+  // The race's own start line (either end, or a point part-way along), else the route start.
+  const line =
+    run.race_start_lat != null && run.race_start_lng != null
+      ? { lat: run.race_start_lat, lng: run.race_start_lng }
+      : { lat: route.start_lat, lng: route.start_lng };
+  const toStart = haversine(p, line);
   if (toStart <= MATCH.startLineM) {
     await setRaceStart(run.id, p.elapsedMs, distanceNow);
     say('Go! Your ghost is off.');
@@ -230,6 +235,9 @@ export async function startRun(opts: {
   raceAtStart?: boolean;
   partnerId?: string | null;
   partnerName?: string | null;
+  raceDir?: 'same' | 'reverse';
+  raceFromM?: number;
+  raceStart?: { lat: number; lng: number } | null;
 }) {
   const existing = await getActiveRun();
   const id = existing?.id ?? (await createRun(opts));

@@ -12,7 +12,7 @@ import { createRoute, getRoute, refreshRouteStats, setStarred } from '@/db/route
 import { deleteRun, getPoints, getRun, listRuns, setRunRoute } from '@/db/runs';
 import type { Pin, Route, Run } from '@/db/types';
 import { bounds, splits, type TrackPoint } from '@/lib/geo';
-import { makeRaceGhost } from '@/lib/ghost';
+import { makeRaceGhost, raceGhostFor } from '@/lib/ghost';
 import { shapeOf, simplify } from '@/lib/route-match';
 import { shortDateTime } from '@/lib/time';
 import { summaryNotes } from '@/lib/margin-notes';
@@ -63,9 +63,13 @@ export default function RunSummary() {
     () => (run ? (makeRaceGhost(run.id, points, run.race_offset_ms)?.points ?? points) : points),
     [run, points],
   );
+  // The ghost as raced: its own line trimmed, then reversed / started part-way like this run.
   const raceGhost = useMemo(
-    () => (ghostRun ? (makeRaceGhost(ghostRun.id, ghostPts, ghostRun.race_offset_ms)?.points ?? []) : []),
-    [ghostRun, ghostPts],
+    () =>
+      ghostRun && run
+        ? (raceGhostFor(ghostRun.id, ghostPts, ghostRun.race_offset_ms, run.race_dir, run.race_from_m)?.points ?? [])
+        : [],
+    [ghostRun, ghostPts, run],
   );
   const mySplits = useMemo(() => splits(raceMine, every), [raceMine, every]);
   const ghostSplits = useMemo(() => splits(raceGhost, every), [raceGhost, every]);
@@ -162,6 +166,13 @@ export default function RunSummary() {
         ) : null}
       </View>
       {wLine ? <Label>{wLine}</Label> : null}
+      {run.ghost_run_id && (run.race_dir === 'reverse' || run.race_from_m > 0) ? (
+        <Label>
+          Raced {run.race_dir === 'reverse' ? 'backwards' : ''}
+          {run.race_dir === 'reverse' && run.race_from_m > 0 ? ', ' : ''}
+          {run.race_from_m > 0 ? 'from part-way · part-way races don’t set the route best' : ''}
+        </Label>
+      ) : null}
       {how === 'created' && route ? <Label color={c.accentInk}>New route saved: {route.name}</Label> : null}
       {how === 'matched' && route ? <Label color={c.accentInk}>Matched your route {route.name}</Label> : null}
       {route?.best_run_id === run.id && route.run_count > 1 ? <Label color={c.ahead}>New best on {route.name}</Label> : null}

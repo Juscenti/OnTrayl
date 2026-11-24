@@ -1,7 +1,7 @@
 import * as Location from 'expo-location';
 import { router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Pressable, Text, View } from 'react-native';
+import { Alert, Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { processFinishedRun } from '@/lib/finish';
@@ -9,6 +9,7 @@ import { gap, ghostPrints } from '@/lib/ghost';
 import { usePrivacyZones } from '@/lib/privacy';
 import { usePins } from '@/lib/pins';
 import { clock, distNum, gapSeconds, pace, paceUnit, shortDist, unitLabel } from '@/lib/units';
+import { useTabBarSpace } from '@/hooks/use-tab-bar-space';
 import { metresToStart, useRunStore } from '@/store/run-store';
 import { useSettings } from '@/store/settings';
 import { useTogether } from '@/store/together';
@@ -60,7 +61,19 @@ export function RunMap() {
   const moving = run ? movingMs(now) : 0;
   const r = race(now);
   const ghostGap = useMemo(() => (ghost && r.started ? gap(ghost, r.ms, r.m) : null), [ghost, r.started, r.ms, r.m]);
-  const toStart = ghost && !r.started ? metresToStart(route, lastFix) : null;
+  const toStart = ghost && !r.started ? metresToStart(run, route, lastFix) : null;
+  const tabSpace = useTabBarSpace();
+  const { height: screenH } = useWindowDimensions();
+  const raceNote =
+    run?.ghost_run_id == null
+      ? null
+      : run.race_dir === 'reverse'
+        ? run.race_from_m > 0
+          ? 'backwards, from part-way'
+          : 'backwards'
+        : run.race_from_m > 0
+          ? 'from part-way'
+          : null;
   const paused = !!run?.paused_at;
 
   // Live partner: gap in metres, and roughly in seconds at my current pace (+ = I'm ahead).
@@ -98,7 +111,10 @@ export function RunMap() {
     <View style={[s.screen, { paddingTop: insets.top + 6 }]}>
       {/* What you're racing */}
       <View style={s.head}>
-        <Label>{together ? 'Running with' : route ? (ghost ? 'Racing on' : 'Running on') : 'Solo run'}</Label>
+        <Label>
+          {together ? 'Running with' : route ? (ghost ? 'Racing on' : 'Running on') : 'Solo run'}
+          {raceNote ? ` · ${raceNote}` : ''}
+        </Label>
         {together ? (
           <Text style={s.routeName}>
             {together.partner?.name ?? 'your partner'} <Text style={{ color: c.pal }}>■</Text>
@@ -173,7 +189,8 @@ export function RunMap() {
         </Label>
       ) : null}
 
-      <View style={s.mapBox}>
+      {/* Capped so the stats and big buttons always fit above the tab bar. */}
+      <View style={[s.mapBox, { maxHeight: Math.round(screenH * 0.3) }]}>
         {hasMapToken() ? (
           <MapView
             style={{ flex: 1 }}
@@ -208,7 +225,7 @@ export function RunMap() {
         )}
       </View>
 
-      <View style={[s.bottom, { paddingBottom: 10 }]}>
+      <View style={[s.bottom, { paddingBottom: tabSpace }]}>
         <Button title="Drop clip" kind="ghost" onPress={() => drop('sound')} style={s.bigBtn} />
         <HoldButton title="Pause" onComplete={pause} kind="primary" style={[s.bigBtn, { flex: 1.4 }]} holdMs={700} />
       </View>
@@ -220,7 +237,7 @@ export function RunMap() {
           onDrop={drop}
           onEnd={end}
           ending={ending}
-          bottomInset={insets.bottom}
+          bottomInset={tabSpace}
         />
       )}
     </View>
@@ -247,7 +264,7 @@ function PauseSheet({
   const c = useTheme();
   return (
     <View style={s.scrim} accessibilityViewIsModal>
-      <View style={[s.sheet, { paddingBottom: bottomInset + 16 }]}>
+      <View style={[s.sheet, { paddingBottom: bottomInset + 6 }]}>
         <Stamp color={c.mustardInk}>{auto ? 'AUTO PAUSED' : 'PAUSED'}</Stamp>
         <Label style={{ textAlign: 'center' }}>
           {auto ? 'Resumes by itself when you move' : 'Moving time is stopped'}
@@ -315,7 +332,7 @@ const useStyles = makeStyles((c) => ({
   stats: { flexDirection: 'row' },
   mapBox: {
     flex: 1,
-    minHeight: 120,
+    minHeight: 110,
     borderRadius: 10,
     overflow: 'hidden',
     borderWidth: 1,

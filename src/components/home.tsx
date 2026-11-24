@@ -3,6 +3,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useTabBarSpace } from '@/hooks/use-tab-bar-space';
 import { listNotifications } from '@/db/notifications';
 import { listRuns } from '@/db/runs';
 import type { AppNotification, RunWithRoute } from '@/db/types';
@@ -27,6 +28,7 @@ import { Splotch } from './splotch';
  */
 export function Home() {
   const insets = useSafeAreaInsets();
+  const tabSpace = useTabBarSpace();
   const s = useStyles();
   const c = useTheme();
   const user = useAuth((a) => a.user);
@@ -140,7 +142,7 @@ export function Home() {
           <Label color={c.accentInk}>View all</Label>
         </Pressable>
       </View>
-      <ScrollView style={s.notes} contentContainerStyle={{ gap: 8, paddingBottom: 12 }}>
+      <ScrollView style={s.notes} contentContainerStyle={{ gap: 8, paddingBottom: tabSpace }}>
         {notes.length === 0 ? (
           <Text style={s.empty}>Nothing yet. Finish a run and things start happening.</Text>
         ) : (

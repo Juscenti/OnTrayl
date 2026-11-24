@@ -6,7 +6,7 @@ import type { Route, Run, RunType } from '@/db/types';
 import { say } from '@/lib/cues';
 import { lead, lostLead, tap } from '@/lib/haptics';
 import { haversine, type TrackPoint } from '@/lib/geo';
-import { gap, makeRaceGhost, type Ghost } from '@/lib/ghost';
+import { gap, raceGhostFor, type Ghost, type RaceDir } from '@/lib/ghost';
 import { onTrack, pauseRun, resumeIfActive, startRun, stopRun } from '@/lib/tracking';
 import { useSettings } from '@/store/settings';
 
@@ -18,6 +18,9 @@ export type StartOpts = {
   ghostRunId?: number | null;
   partnerId?: string | null;
   partnerName?: string | null;
+  raceDir?: RaceDir;
+  raceFromM?: number;
+  raceStart?: { lat: number; lng: number } | null;
 };
 
 type RunState = {
@@ -45,7 +48,13 @@ async function loadExtras(run: Run | null) {
   const route = run.route_id ? await getRoute(run.route_id) : null;
   if (!run.ghost_run_id) return { ghost: null, route };
   const ghostRun = await getRun(run.ghost_run_id);
-  const ghost = makeRaceGhost(run.ghost_run_id, await getPoints(run.ghost_run_id), ghostRun?.race_offset_ms ?? null);
+  const ghost = raceGhostFor(
+    run.ghost_run_id,
+    await getPoints(run.ghost_run_id),
+    ghostRun?.race_offset_ms ?? null,
+    run.race_dir,
+    run.race_from_m,
+  );
   return { ghost, route };
 }
 
@@ -157,7 +166,11 @@ onTrack(({ accepted, raw, run }) => {
 });
 
 /** Distance from a point to the start of the route being raced (for the "head to the line" banner). */
-export function metresToStart(route: Route | null, at: { lat: number; lng: number } | null) {
-  if (!route || !at) return null;
+export function metresToStart(run: Run | null, route: Route | null, at: { lat: number; lng: number } | null) {
+  if (!at) return null;
+  if (run?.race_start_lat != null && run.race_start_lng != null) {
+    return haversine(at, { lat: run.race_start_lat, lng: run.race_start_lng });
+  }
+  if (!route) return null;
   return haversine(at, { lat: route.start_lat, lng: route.start_lng });
 }

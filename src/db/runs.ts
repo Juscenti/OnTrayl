@@ -10,10 +10,14 @@ export async function createRun(opts: {
   raceAtStart?: boolean;
   partnerId?: string | null;
   partnerName?: string | null;
+  raceDir?: 'same' | 'reverse';
+  raceFromM?: number;
+  raceStart?: { lat: number; lng: number } | null;
 }) {
   const r = await db.runAsync(
-    `INSERT INTO runs (type, route_id, ghost_run_id, started_at, race_offset_ms, race_offset_m, partner_id, partner_name)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO runs (type, route_id, ghost_run_id, started_at, race_offset_ms, race_offset_m, partner_id, partner_name,
+       race_dir, race_from_m, race_start_lat, race_start_lng)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     opts.type ?? (opts.ghostRunId ? 'solo_race' : 'solo'),
     opts.routeId ?? null,
     opts.ghostRunId ?? null,
@@ -22,6 +26,10 @@ export async function createRun(opts: {
     opts.raceAtStart ? 0 : null,
     opts.partnerId ?? null,
     opts.partnerName ?? null,
+    opts.raceDir ?? 'same',
+    opts.raceFromM ?? 0,
+    opts.raceStart?.lat ?? null,
+    opts.raceStart?.lng ?? null,
   );
   return r.lastInsertRowId;
 }

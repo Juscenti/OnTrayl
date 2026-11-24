@@ -133,6 +133,13 @@ const MIGRATIONS: string[] = [
   ALTER TABLE settings ADD COLUMN notify_streak INTEGER NOT NULL DEFAULT 1;
   ALTER TABLE settings ADD COLUMN notify_partners INTEGER NOT NULL DEFAULT 1;
   `,
+  // 5: reversible / mid-route ghost races
+  `
+  ALTER TABLE runs ADD COLUMN race_dir TEXT NOT NULL DEFAULT 'same';
+  ALTER TABLE runs ADD COLUMN race_from_m REAL NOT NULL DEFAULT 0;
+  ALTER TABLE runs ADD COLUMN race_start_lat REAL;
+  ALTER TABLE runs ADD COLUMN race_start_lng REAL;
+  `,
 ];
 
 // Connection pragmas: WAL can't be switched inside a transaction, and foreign keys are per connection.

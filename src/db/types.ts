@@ -55,6 +55,11 @@ export type Run = {
   remote_id: string | null;
   weather_c: number | null;
   weather_code: number | null;
+  /** Ghost races: 'reverse' runs the ghost's route backwards; race_from_m starts part-way. */
+  race_dir: 'same' | 'reverse';
+  race_from_m: number;
+  race_start_lat: number | null;
+  race_start_lng: number | null;
 };
 
 export type RunWithRoute = Run & { route_name: string | null };

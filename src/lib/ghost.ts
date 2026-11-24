@@ -1,4 +1,4 @@
-import { cumulative, type LatLng, type TrackPoint } from './geo';
+import { cumulative, haversine, type LatLng, type TrackPoint } from './geo';
 
 /** A saved run prepared for racing: positions indexed by active time and distance. */
 export type Ghost = {
@@ -124,4 +124,98 @@ export function ghostPrints(g: Ghost, ghostMetres: number, trail = 70, every = 7
     out.push({ ...at, left: step % 2 === 0, fade: 1 - (ghostMetres - d) / trail });
   }
   return out;
+}
+
+export type RaceDir = 'same' | 'reverse';
+
+/**
+ * Orient a ghost's track for a race: optionally reversed (the ghost runs its own route backwards,
+ * mirroring its pace profile), then trimmed to start `fromM` metres along that direction, with
+ * time rebased so the ghost's clock reads 0 there. Pure.
+ */
+export function orientTrack(points: TrackPoint[], dir: RaceDir, fromM = 0): TrackPoint[] {
+  if (points.length < 2) return points;
+  let pts = points;
+  if (dir === 'reverse') {
+    const total = points[points.length - 1].elapsedMs;
+    pts = [...points].reverse().map((p) => ({ ...p, elapsedMs: total - p.elapsedMs }));
+  }
+  if (fromM <= 0) return pts;
+  const cum = cumulative(pts);
+  if (fromM >= cum[cum.length - 1]) return [];
+  const i = bracket(cum, fromM);
+  const f = (fromM - cum[i]) / (cum[i + 1] - cum[i] || 1);
+  const a = pts[i];
+  const b = pts[i + 1];
+  const t0 = a.elapsedMs + (b.elapsedMs - a.elapsedMs) * f;
+  const first: TrackPoint = {
+    ...a,
+    lat: a.lat + (b.lat - a.lat) * f,
+    lng: a.lng + (b.lng - a.lng) * f,
+    elapsedMs: 0,
+  };
+  return [first, ...pts.slice(i + 1).map((p) => ({ ...p, elapsedMs: p.elapsedMs - t0 }))];
+}
+
+/** Where a race can start on a ghost's track, and how far you are from each option. */
+export type StartOption = {
+  key: 'start' | 'end' | 'here';
+  dir: RaceDir;
+  fromM: number;
+  at: LatLng;
+  /** Metres from you to this start line, or null without a location. */
+  away: number | null;
+};
+
+/** Distance from `me` to a point on the track, by nearest vertex (fine at GPS density). */
+function nearestOnTrack(points: LatLng[], cum: number[], me: LatLng) {
+  let best = { d: Infinity, along: 0, at: points[0] };
+  for (let i = 0; i < points.length; i++) {
+    const d = haversine(me, points[i]);
+    if (d < best.d) best = { d, along: cum[i], at: points[i] };
+  }
+  return best;
+}
+
+/**
+ * Start options for racing a ghost: its start (same direction), its finish (reversed), and —
+ * if you're on the route away from both ends — right here, in the direction `hereDir`.
+ * Sorted nearest first, so options[0] is the sensible default.
+ */
+export function startOptions(points: TrackPoint[], me: LatLng | null, hereDir: RaceDir = 'same', onRouteM = 60): StartOption[] {
+  if (points.length < 2) return [];
+  const cum = cumulative(points);
+  const total = cum[cum.length - 1];
+  const first = points[0];
+  const last = points[points.length - 1];
+  const opts: StartOption[] = [
+    { key: 'start', dir: 'same', fromM: 0, at: first, away: me ? haversine(me, first) : null },
+    { key: 'end', dir: 'reverse', fromM: 0, at: last, away: me ? haversine(me, last) : null },
+  ];
+  if (me) {
+    const near = nearestOnTrack(points, cum, me);
+    const farFromEnds = near.along > 150 && total - near.along > 150;
+    if (near.d <= onRouteM && farFromEnds) {
+      opts.push({
+        key: 'here',
+        dir: hereDir,
+        fromM: hereDir === 'same' ? near.along : total - near.along,
+        at: near.at,
+        away: near.d,
+      });
+    }
+  }
+  return me ? opts.sort((a, b) => (a.away ?? 0) - (b.away ?? 0)) : opts;
+}
+
+/** The ghost for a race: its own pre-line part trimmed, then oriented for this race. */
+export function raceGhostFor(
+  ghostRunId: number,
+  ghostPoints: TrackPoint[],
+  ghostRaceOffsetMs: number | null,
+  dir: RaceDir = 'same',
+  fromM = 0,
+): Ghost | null {
+  const base = makeRaceGhost(ghostRunId, ghostPoints, ghostRaceOffsetMs)?.points ?? [];
+  return makeGhost(ghostRunId, orientTrack(base, dir, fromM));
 }

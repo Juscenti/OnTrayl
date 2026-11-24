@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Polaroid } from '@/components/avatar';
 import { Button, H, Label, P, Panel, Stamp, Tile } from '@/components/kit';
 import { MarginNote } from '@/components/scrapbook';
+import { useTabBarSpace } from '@/hooks/use-tab-bar-space';
 import { listFriends } from '@/db/friends';
 import { pinCounts } from '@/db/profile';
 import { listRoutes } from '@/db/routes';
@@ -25,6 +26,7 @@ import { F, makeStyles, useTheme } from '@/theme';
  */
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
+  const tabSpace = useTabBarSpace();
   const s = useStyles();
   const c = useTheme();
   const user = useAuth((a) => a.user);
@@ -56,7 +58,7 @@ export default function ProfileScreen() {
   const name = profile?.display_name ?? user?.name ?? handle ?? 'Runner';
 
   return (
-    <ScrollView style={s.screen} contentContainerStyle={[s.content, { paddingTop: insets.top + 8 }]}>
+    <ScrollView style={s.screen} contentContainerStyle={[s.content, { paddingTop: insets.top + 8, paddingBottom: tabSpace + 16 }]}>
       <View style={s.top}>
         <Label>Running passport</Label>
         <Pressable

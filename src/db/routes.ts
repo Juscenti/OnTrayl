@@ -47,7 +47,10 @@ export function routePath(route: Pick<Route, 'polyline'>): LatLng[] {
 /** Recount runs and pick the fastest as best. Returns the new best run id. */
 export async function refreshRouteStats(routeId: number) {
   const best = await db.getFirstAsync<{ id: number }>(
-    "SELECT id FROM runs WHERE route_id = ? AND status = 'done' ORDER BY moving_time_s ASC LIMIT 1",
+    `SELECT id FROM runs WHERE route_id = ? AND status = 'done'
+       AND distance_m >= 0.9 * (SELECT length_m FROM routes WHERE id = ?)
+     ORDER BY moving_time_s ASC LIMIT 1`,
+    routeId,
     routeId,
   );
   await db.runAsync(

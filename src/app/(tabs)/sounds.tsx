@@ -10,6 +10,7 @@ import { Camera, LocationPuck, MapView } from '@/components/mapbox';
 import { PinRow } from '@/components/pin-row';
 import type { PinType } from '@/db/types';
 import { useProximity } from '@/hooks/use-proximity';
+import { useTabBarSpace } from '@/hooks/use-tab-bar-space';
 import { haversine, type LatLng } from '@/lib/geo';
 import { stateOf, UNLOCK_RADIUS_M, usePins } from '@/lib/pins';
 import { shortDist } from '@/lib/units';
@@ -21,6 +22,7 @@ type Filter = 'all' | PinType;
 /** Map of pins (research p.4): sounds, photos and notes, three states, filters, nearest first. */
 export default function PinsScreen() {
   const insets = useSafeAreaInsets();
+  const tabSpace = useTabBarSpace();
   const s = useStyles();
   const units = useSettings((st) => st.units);
   const { items, play } = usePins();
@@ -89,7 +91,7 @@ export default function PinsScreen() {
         <FlatList
           data={shown}
           keyExtractor={(p) => String(p.id)}
-          contentContainerStyle={{ gap: 8, paddingBottom: 16 }}
+          contentContainerStyle={{ gap: 8, paddingBottom: tabSpace }}
           ListHeaderComponent={
             <View style={s.head}>
               <Label>Nearest first</Label>

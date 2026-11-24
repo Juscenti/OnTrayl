@@ -2,7 +2,7 @@ import { createRoute, getRoute, listRoutes, refreshRouteStats, routePath } from 
 import { getPoints, getRun, listLooseRuns, setRunResult, setRunRoute, setRunWeather } from '@/db/runs';
 import type { Run } from '@/db/types';
 
-import { ghostTimeAt, makeRaceGhost } from './ghost';
+import { ghostTimeAt, makeRaceGhost, raceGhostFor } from './ghost';
 import { checkWeeklyGoal, notifyRouteBest } from './notify';
 import { sameRoute, shapeOf, simplify } from './route-match';
 import { gapSeconds } from './units';
@@ -40,8 +40,11 @@ export async function processFinishedRun(runId: number): Promise<FinishOutcome> 
   if (routeId) out.how = 'raced';
   if (!routeId && shape && shape.lengthM > 200) {
     for (const r of await listRoutes()) {
-      const rs = shapeOf(routePath(r));
-      if (rs && sameRoute(shape, rs)) {
+      const path = routePath(r);
+      const rs = shapeOf(path);
+      const back = shapeOf([...path].reverse());
+      // A route counts in either direction.
+      if ((rs && sameRoute(shape, rs)) || (back && sameRoute(shape, back))) {
         routeId = r.id;
         out.how = 'matched';
         break;
@@ -93,7 +96,13 @@ export async function processFinishedRun(runId: number): Promise<FinishOutcome> 
 async function resultVsGhost(run: Run, points: Awaited<ReturnType<typeof getPoints>>) {
   if (!run.ghost_run_id || run.race_offset_ms == null) return null;
   const ghostRun = await getRun(run.ghost_run_id);
-  const ghost = makeRaceGhost(run.ghost_run_id, await getPoints(run.ghost_run_id), ghostRun?.race_offset_ms ?? null);
+  const ghost = raceGhostFor(
+    run.ghost_run_id,
+    await getPoints(run.ghost_run_id),
+    ghostRun?.race_offset_ms ?? null,
+    run.race_dir,
+    run.race_from_m,
+  );
   const mine = makeRaceGhost(run.id, points, run.race_offset_ms);
   if (!ghost || !mine) return null;
   if (mine.totalM >= ghost.totalM) {
