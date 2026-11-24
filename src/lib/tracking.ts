@@ -7,6 +7,7 @@ import type { Run, RunType } from '@/db/types';
 import { useSettings } from '@/store/settings';
 
 import { say } from './cues';
+import { thud } from './haptics';
 import { acceptFix, haversine, type TrackPoint } from './geo';
 import { MATCH } from './route-match';
 import { clock } from './units';
@@ -49,6 +50,7 @@ async function checkStartLine(run: Run, p: TrackPoint, distanceNow: number) {
   if (toStart <= MATCH.startLineM) {
     await setRaceStart(run.id, p.elapsedMs, distanceNow);
     say('Go! Your ghost is off.');
+    thud();
     return (await getRun(run.id)) ?? run;
   }
   if (toStart <= MATCH.announceM && announcedFor !== run.id) {

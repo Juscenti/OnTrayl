@@ -114,6 +114,8 @@ const MIGRATIONS: string[] = [
   `,
   // 2: segment counter on runs (bumped on every resume, stamped on each point)
   `ALTER TABLE runs ADD COLUMN seg INTEGER NOT NULL DEFAULT 0;`,
+  // 3: weather when the run finished
+  `ALTER TABLE runs ADD COLUMN weather_c REAL; ALTER TABLE runs ADD COLUMN weather_code INTEGER;`,
 ];
 
 // Connection pragmas: WAL can't be switched inside a transaction, and foreign keys are per connection.

@@ -6,15 +6,18 @@ import { Button, H, Label, P, Panel, Row, Stamp, Tile, useInputStyle } from '@/c
 import { MAP_STYLE, RouteLine } from '@/components/map-layers';
 import { Camera, MapView } from '@/components/mapbox';
 import { PinRow } from '@/components/pin-row';
+import { MarginNote } from '@/components/scrapbook';
 import { listPinsForRun } from '@/db/pins';
 import { createRoute, getRoute, refreshRouteStats, setStarred } from '@/db/routes';
-import { deleteRun, getPoints, getRun, setRunRoute } from '@/db/runs';
+import { deleteRun, getPoints, getRun, listRuns, setRunRoute } from '@/db/runs';
 import type { Pin, Route, Run } from '@/db/types';
 import { bounds, splits, type TrackPoint } from '@/lib/geo';
 import { makeRaceGhost } from '@/lib/ghost';
 import { shapeOf, simplify } from '@/lib/route-match';
 import { shortDateTime } from '@/lib/time';
+import { summaryNotes } from '@/lib/margin-notes';
 import { clock, dist, distNum, pace, paceUnit, unitLabel, unitMetres } from '@/lib/units';
+import { weatherLine } from '@/lib/weather';
 import { useSettings } from '@/store/settings';
 import { F, makeStyles, useTheme } from '@/theme';
 
@@ -32,6 +35,7 @@ export default function RunSummary() {
   const [ghostRun, setGhostRun] = useState<Run | null>(null);
   const [route, setRoute] = useState<Route | null>(null);
   const [pins, setPins] = useState<Pin[]>([]);
+  const [longest, setLongest] = useState(false);
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState('');
 
@@ -40,6 +44,8 @@ export default function RunSummary() {
     setRun(r);
     setPoints(await getPoints(runId));
     setPins(await listPinsForRun(runId));
+    const all = await listRuns();
+    setLongest(!!r && all.length > 2 && all.every((x) => x.id === r.id || x.distance_m < r.distance_m));
     if (r?.ghost_run_id) {
       setGhostRun(await getRun(r.ghost_run_id));
       setGhostPts(await getPoints(r.ghost_run_id));
@@ -90,6 +96,20 @@ export default function RunSummary() {
   }
 
   const vs = run.result ? parseFloat(run.result.replace('−', '-')) : null;
+  const bestIdx = bestSplit != null ? mySplits.findIndex((x) => x.ms === bestSplit) : -1;
+  const notes = summaryNotes({
+    newBest: route?.best_run_id === run.id && (route?.run_count ?? 0) > 1,
+    vsGhost: vs,
+    splitCount: mySplits.length,
+    longestRun: longest,
+    weatherC: run.weather_c,
+    weatherCode: run.weather_code,
+    units,
+  });
+  const wLine =
+    run.weather_c != null && run.weather_code != null
+      ? weatherLine({ tempC: run.weather_c, code: run.weather_code, at: 0 }, units)
+      : null;
 
   async function saveRoute() {
     const shape = shapeOf(points);
@@ -125,38 +145,54 @@ export default function RunSummary() {
     <ScrollView style={s.root} contentContainerStyle={s.content}>
       <Stack.Screen options={{ title: shortDateTime(run.started_at) }} />
 
-      {/* Instant result (rule 11) */}
-      {vs != null ? (
-        <Stamp color={vs >= 0 ? c.ahead : c.behind} style={{ marginVertical: 4 }}>
-          {vs >= 0 ? 'GHOST BEATEN' : 'GHOST WON'} BY {Math.abs(Math.round(vs))}S
-        </Stamp>
-      ) : null}
+      {/* Instant result (rule 11), with a margin scribble when it's worth one */}
+      <View>
+        {vs != null ? (
+          <Stamp color={vs >= 0 ? c.ahead : c.behind} style={{ marginVertical: 4 }}>
+            {vs >= 0 ? 'GHOST BEATEN' : 'GHOST WON'} BY {Math.abs(Math.round(vs))}S
+          </Stamp>
+        ) : null}
+        {notes.result ? (
+          <MarginNote
+            text={notes.result}
+            arrow={vs != null ? 'left' : 'none'}
+            angle={-6}
+            style={vs != null ? { position: 'absolute', right: 0, top: -12 } : { alignSelf: 'flex-start' }}
+          />
+        ) : null}
+      </View>
+      {wLine ? <Label>{wLine}</Label> : null}
       {how === 'created' && route ? <Label color={c.accentInk}>New route saved: {route.name}</Label> : null}
       {how === 'matched' && route ? <Label color={c.accentInk}>Matched your route {route.name}</Label> : null}
       {route?.best_run_id === run.id && route.run_count > 1 ? <Label color={c.ahead}>New best on {route.name}</Label> : null}
 
-      <View style={s.map}>
-        <MapView
-          style={{ flex: 1 }}
-          styleURL={MAP_STYLE}
-          scaleBarEnabled={false}
-          logoPosition={{ bottom: 6, right: 6 }}
-          attributionPosition={{ bottom: 6, left: 6 }}>
-          {box && (
-            <Camera
-              bounds={{ ...box }}
-              padding={{ paddingTop: 40, paddingBottom: 40, paddingLeft: 40, paddingRight: 40 }}
-              animationDuration={0}
-            />
+      <View style={s.mapWrap}>
+        {notes.weather ? (
+          <MarginNote text={notes.weather} arrow="down-right" angle={5} style={{ position: 'absolute', right: 6, top: -16, zIndex: 5 }} />
+        ) : null}
+        <View style={s.map}>
+          <MapView
+            style={{ flex: 1 }}
+            styleURL={MAP_STYLE}
+            scaleBarEnabled={false}
+            logoPosition={{ bottom: 6, right: 6 }}
+            attributionPosition={{ bottom: 6, left: 6 }}>
+            {box && (
+              <Camera
+                bounds={{ ...box }}
+                padding={{ paddingTop: 40, paddingBottom: 40, paddingLeft: 40, paddingRight: 40 }}
+                animationDuration={0}
+              />
+            )}
+            <RouteLine id="ghost" points={raceGhost} color={c.ghost} width={4} opacity={0.8} dashed />
+            <RouteLine id="run" points={points} color={c.accent} />
+          </MapView>
+          {points.length < 2 && (
+            <View style={s.mapEmpty}>
+              <P dim>Not enough GPS points to draw this run.</P>
+            </View>
           )}
-          <RouteLine id="ghost" points={raceGhost} color={c.ghost} width={4} opacity={0.8} dashed />
-          <RouteLine id="run" points={points} color={c.accent} />
-        </MapView>
-        {points.length < 2 && (
-          <View style={s.mapEmpty}>
-            <P dim>Not enough GPS points to draw this run.</P>
-          </View>
-        )}
+        </View>
       </View>
 
       <View style={s.grid}>
@@ -187,6 +223,14 @@ export default function RunSummary() {
               const cum = cumGaps[i];
               return (
                 <View key={sp.km} style={[s.split, s.splitRow]}>
+                  {i === bestIdx && notes.bestSplit ? (
+                    <MarginNote
+                      text={notes.bestSplit}
+                      arrow="left"
+                      angle={-3}
+                      style={{ position: 'absolute', left: 104, top: -8, zIndex: 2 }}
+                    />
+                  ) : null}
                   <Text style={[s.cell, s.colKm, { color: c.dim }]}>{sp.km}</Text>
                   <Text style={[s.cell, s.col]}>{clock(sp.ms / 1000)}</Text>
                   {ghostSplits.length > 0 && (
@@ -207,7 +251,7 @@ export default function RunSummary() {
 
       <Panel>
         <H>Pins on this run</H>
-        {pins.length === 0 ? <P dim>Nothing dropped on this run.</P> : pins.map((p) => <PinRow key={p.id} pin={p} />)}
+        {pins.length === 0 ? <P dim>Nothing dropped on this run.</P> : pins.map((p) => <PinRow key={p.id} pin={p} clipped />)}
       </Panel>
 
       <Panel>
@@ -284,6 +328,7 @@ function elevationGain(points: TrackPoint[]) {
 const useStyles = makeStyles((c) => ({
   root: { flex: 1, backgroundColor: c.bg },
   content: { padding: 16, gap: 12, paddingBottom: 40 },
+  mapWrap: { marginTop: 4 },
   map: { height: 240, borderRadius: 10, overflow: 'hidden', backgroundColor: c.panelHi, borderWidth: 1, borderColor: c.line },
   mapEmpty: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', padding: 24 },
   grid: { flexDirection: 'row', gap: 8 },

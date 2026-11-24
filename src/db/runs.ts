@@ -188,3 +188,6 @@ export const setRemoteId = (runId: number, remoteId: string) =>
   db.runAsync('UPDATE runs SET remote_id = ? WHERE id = ?', remoteId, runId);
 
 export const deleteRun = (id: number) => db.runAsync('DELETE FROM runs WHERE id = ?', id);
+
+export const setRunWeather = (runId: number, tempC: number, code: number) =>
+  db.runAsync('UPDATE runs SET weather_c = ?, weather_code = ? WHERE id = ?', tempC, code, runId);

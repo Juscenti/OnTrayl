@@ -38,6 +38,8 @@ export type Run = {
   partner_id: string | null;
   partner_name: string | null;
   remote_id: string | null;
+  weather_c: number | null;
+  weather_code: number | null;
 };
 
 export type RunWithRoute = Run & { route_name: string | null };

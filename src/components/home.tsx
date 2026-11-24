@@ -7,15 +7,18 @@ import { listNotifications } from '@/db/notifications';
 import { listRuns } from '@/db/runs';
 import type { AppNotification, RunWithRoute } from '@/db/types';
 import { useAuth } from '@/lib/auth';
+import { homeNotes } from '@/lib/margin-notes';
 import { checkWeeklyGoal } from '@/lib/notify';
 import { goalProgress, thisWeek, weeklyStreak } from '@/lib/stats';
 import { dayAndTime, greeting } from '@/lib/time';
 import { clock, distNum, hm, M_PER_MI, pace, paceUnit, unitLabel } from '@/lib/units';
 import { useSettings } from '@/store/settings';
+import { currentWeather, weatherLine, type Weather } from '@/lib/weather';
 import { F, makeStyles, useTheme } from '@/theme';
 
 import { Label, ProgressBar, Tile } from './kit';
 import { NotificationRow } from './notification-row';
+import { MarginNote } from './scrapbook';
 import { Splotch } from './splotch';
 
 /**
@@ -30,9 +33,11 @@ export function Home() {
   const { units, goal_type, goal_value, week_start } = useSettings();
   const [runs, setRuns] = useState<RunWithRoute[]>([]);
   const [notes, setNotes] = useState<AppNotification[]>([]);
+  const [weather, setWeather] = useState<Weather | null>(null);
 
   const load = useCallback(() => {
     listRuns().then(setRuns);
+    currentWeather().then(setWeather);
     checkWeeklyGoal()
       .catch(() => {})
       .finally(() => listNotifications(20).then(setNotes));
@@ -51,13 +56,17 @@ export function Home() {
   const goalTarget = goal_type === 'time' ? hm(goal.target) : `${Math.round(goal.target / unitM)} ${unitLabel(units)}`;
   const goalLeft = goal_type === 'time' ? hm(goal.left) : `${(goal.left / unitM).toFixed(1)} ${unitLabel(units)}`;
   const firstName = user?.name?.split(' ')[0];
+  const scribbles = homeNotes({ goalPct: goal.pct, goalMet: goal.met, streak: streak.current, best: streak.best });
   const unread = notes.filter((n) => !n.read).length;
 
   return (
     <View style={[s.screen, { paddingTop: insets.top + 8 }]}>
       {/* 1. Header */}
       <View style={s.header}>
-        <Label>{dayAndTime()}</Label>
+        <Label>
+          {dayAndTime()}
+          {weather ? ` · ${weatherLine(weather, units)}` : ''}
+        </Label>
         <Text style={s.greeting} accessibilityRole="header">
           {greeting()}
           {firstName ? `, ${firstName}` : ''}.
@@ -87,6 +96,9 @@ export function Home() {
           </Text>
           <ProgressBar pct={goal.pct} color={goal.met ? c.ahead : c.accent} />
           <Label color={goal.met ? c.ahead : undefined}>{goal.met ? 'Goal hit · nice' : `${goalLeft} to go`}</Label>
+          {scribbles.goal ? (
+            <MarginNote text={scribbles.goal} angle={-8} style={{ position: 'absolute', right: 8, top: -12 }} />
+          ) : null}
         </Pressable>
         <View style={[s.card, s.streak]} accessible accessibilityLabel={`${streak.current} week streak. Best ${streak.best}.`}>
           <Label>Streak</Label>
@@ -95,6 +107,9 @@ export function Home() {
             <Text style={s.streakUnit}>{streak.current === 1 ? 'WEEK' : 'WEEKS'}</Text>
           </View>
           <Label>best {streak.best}</Label>
+          {scribbles.streak ? (
+            <MarginNote text={scribbles.streak} angle={7} style={{ position: 'absolute', right: -4, top: -12 }} />
+          ) : null}
         </View>
       </View>
 

@@ -1,6 +1,7 @@
 import * as Location from 'expo-location';
 import { useEffect } from 'react';
 
+import { tap } from '@/lib/haptics';
 import { usePins } from '@/lib/pins';
 import { useRunStore } from '@/store/run-store';
 
@@ -22,6 +23,7 @@ export function useProximity(enabled = true) {
     if (!running || !lastFix) return;
     checkProximity(lastFix).then((fresh) => {
       const sound = fresh.find((p) => p.type === 'sound');
+      if (fresh.length) tap();
       if (sound) play({ ...sound, unlocked_at: Date.now() });
     });
   }, [running, lastFix, checkProximity, play]);

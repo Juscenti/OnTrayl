@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 
 import { say } from '@/lib/cues';
+import { thud } from '@/lib/haptics';
 import { F, makeStyles } from '@/theme';
 
 import { Label } from './kit';
@@ -18,9 +19,13 @@ export function Countdown({ startAt, onZero }: { startAt: number; onZero: () => 
   }, []);
 
   useEffect(() => {
-    if (left > 0 && left <= 3) say(String(left));
+    if (left > 0 && left <= 3) {
+      say(String(left));
+      thud();
+    }
     if (left <= 0) {
       say('Go!');
+      thud();
       onZero();
     }
     // Fire once per whole second.

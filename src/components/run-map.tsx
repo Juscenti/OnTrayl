@@ -5,7 +5,7 @@ import { Alert, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { processFinishedRun } from '@/lib/finish';
-import { gap } from '@/lib/ghost';
+import { gap, ghostPrints } from '@/lib/ghost';
 import { usePrivacyZones } from '@/lib/privacy';
 import { usePins } from '@/lib/pins';
 import { clock, distNum, gapSeconds, pace, paceUnit, shortDist, unitLabel } from '@/lib/units';
@@ -15,7 +15,7 @@ import { useTogether } from '@/store/together';
 import { F, makeStyles, useTheme } from '@/theme';
 
 import { Button, HoldButton, Label, P, Stamp, Stat } from './kit';
-import { GhostDot, hasMapToken, MAP_STYLE, PinMarkers, PrivacyZones, RouteLine } from './map-layers';
+import { GhostDot, GhostTrail, hasMapToken, MAP_STYLE, PinMarkers, PrivacyZones, RouteLine } from './map-layers';
 import { Camera, LocationPuck, MapView } from './mapbox';
 import { SharedTrack } from './shared-track';
 import { Splotch } from './splotch';
@@ -193,6 +193,7 @@ export function RunMap() {
             {ghost && <RouteLine id="ghost-route" points={ghost.points} color={c.ghost} width={4} opacity={0.8} dashed />}
             <RouteLine id="live-route" points={points} color={c.accent} />
             <PinMarkers items={pins} />
+            {ghostGap && ghost && <GhostTrail prints={ghostPrints(ghost, ghostGap.ghost.distance)} />}
             {ghostGap && <GhostDot pos={ghostGap.ghost.pos} />}
           </MapView>
         ) : (

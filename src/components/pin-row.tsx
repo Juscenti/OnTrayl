@@ -7,6 +7,7 @@ import { relativeTime } from '@/lib/time';
 import { F, makeStyles, useTheme } from '@/theme';
 
 import { Label } from './kit';
+import { PaperClip, Taped } from './scrapbook';
 
 const TYPE_LABEL = { sound: 'Sound', photo: 'Photo', note: 'Note' } as const;
 
@@ -14,7 +15,7 @@ const TYPE_LABEL = { sound: 'Sound', photo: 'Photo', note: 'Note' } as const;
  * One pin. Sounds play when unlocked; locked ones tease (length, category, author) but never
  * spoil the content (rule 6). Long-press deletes your own.
  */
-export function PinRow({ pin, away }: { pin: Pin; away?: string }) {
+export function PinRow({ pin, away, clipped }: { pin: Pin; away?: string; clipped?: boolean }) {
   const s = useStyles();
   const c = useTheme();
   const { playingId, play, stopPlayback, remove } = usePins();
@@ -56,14 +57,17 @@ export function PinRow({ pin, away }: { pin: Pin; away?: string }) {
       accessibilityHint="Long press to delete"
       onPress={onPress}
       onLongPress={onLong}
-      style={({ pressed }) => [s.row, playing && s.playing, pressed && { opacity: 0.75 }]}>
+      style={({ pressed }) => [s.row, clipped && s.clippedRow, playing && s.playing, pressed && { opacity: 0.75 }]}>
+      {clipped ? <PaperClip style={{ left: 14, top: -16 }} /> : null}
       <View style={[s.stamp, st === 'locked' ? s.locked : st === 'unlocked' ? s.ready : s.heard]}>
         <Text style={[s.glyph, st === 'heard' && { color: c.onAccent }]}>
           {st === 'locked' ? '·' : pin.type === 'sound' ? '♪' : pin.type === 'photo' ? '▣' : '✎'}
         </Text>
       </View>
       {pin.type === 'photo' && pin.file_uri && st !== 'locked' ? (
-        <Image source={{ uri: pin.file_uri }} style={s.thumb} contentFit="cover" accessibilityIgnoresInvertColors />
+        <Taped>
+          <Image source={{ uri: pin.file_uri }} style={s.thumb} contentFit="cover" accessibilityIgnoresInvertColors />
+        </Taped>
       ) : null}
       <View style={{ flex: 1, gap: 2 }}>
         <Text style={s.title} numberOfLines={2}>
@@ -93,6 +97,7 @@ const useStyles = makeStyles((c) => ({
     backgroundColor: c.panel,
   },
   playing: { backgroundColor: c.accentSoft },
+  clippedRow: { marginTop: 10, transform: [{ rotate: '-0.4deg' }] },
   stamp: { width: 26, height: 26, borderRadius: 3, borderWidth: 2.5, alignItems: 'center', justifyContent: 'center' },
   locked: { borderColor: c.locked, borderStyle: 'dashed', backgroundColor: c.panel },
   ready: { borderColor: c.brick, backgroundColor: c.unlocked },

@@ -74,6 +74,7 @@ export const F = {
   mono: 'IBMPlexMono_400Regular', // typewriter labels and data
   monoBold: 'IBMPlexMono_600SemiBold',
   zine: 'SpecialElite_400Regular', // V1 splash and welcome
+  hand: 'Caveat_600SemiBold', // margin notes
 };
 
 /** The active palette: Settings override, else the system appearance. */

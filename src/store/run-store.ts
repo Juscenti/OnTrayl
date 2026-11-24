@@ -4,6 +4,7 @@ import { getRoute } from '@/db/routes';
 import { getPoints, getRun } from '@/db/runs';
 import type { Route, Run, RunType } from '@/db/types';
 import { say } from '@/lib/cues';
+import { lead, lostLead, tap } from '@/lib/haptics';
 import { haversine, type TrackPoint } from '@/lib/geo';
 import { gap, makeRaceGhost, type Ghost } from '@/lib/ghost';
 import { onTrack, pauseRun, resumeIfActive, startRun, stopRun } from '@/lib/tracking';
@@ -133,7 +134,10 @@ onTrack(({ accepted, raw, run }) => {
   const { ghost } = useRunStore.getState();
   const r = useRunStore.getState().race();
   if (!ghost || !r.started || run.paused_at) {
-    if (distance - s.lastCueAt >= cueEvery) say(cue());
+    if (distance - s.lastCueAt >= cueEvery) {
+      say(cue());
+      tap();
+    }
     return;
   }
 
@@ -142,7 +146,10 @@ onTrack(({ accepted, raw, run }) => {
   const leadChanged = s.wasAhead != null && ahead !== s.wasAhead && Math.abs(g.metres) > 5;
   if (leadChanged) {
     say(ahead ? 'You took the lead.' : 'Your ghost took the lead.');
+    if (ahead) lead();
+    else lostLead();
   } else if (distance - s.lastCueAt >= cueEvery) {
+    tap();
     const secs = g.seconds == null ? null : Math.round(Math.abs(g.seconds));
     say(`${cue()} ${secs != null ? `${secs} seconds` : `${Math.round(Math.abs(g.metres))} metres`} ${ahead ? 'ahead' : 'behind'}.`);
   }

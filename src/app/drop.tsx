@@ -12,6 +12,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
 import { Button, Chip, Label, P, Segmented, useInputStyle } from '@/components/kit';
+import { Taped } from '@/components/scrapbook';
 import type { PinType, Visibility } from '@/db/types';
 import { assertSpeedOk, CATEGORIES, currentPlace, MAX_CLIP_S, NOTE_MAX, SpeedGateError, usePins } from '@/lib/pins';
 import { useRunStore } from '@/store/run-store';
@@ -247,7 +248,11 @@ function PhotoPicker({ uri, onPick }: { uri: string | null; onPick: (u: string) 
 
   return (
     <View style={{ gap: 10 }}>
-      {uri ? <Image source={{ uri }} style={s.photo} contentFit="cover" accessibilityLabel="Selected photo" /> : null}
+      {uri ? (
+        <Taped style={{ marginTop: 6 }}>
+          <Image source={{ uri }} style={s.photo} contentFit="cover" accessibilityLabel="Selected photo" />
+        </Taped>
+      ) : null}
       <View style={{ flexDirection: 'row', gap: 10 }}>
         <Button title={uri ? 'Retake' : 'Take a photo'} onPress={() => take(true)} style={{ flex: 1 }} />
         <Button title="Library" kind="secondary" onPress={() => take(false)} style={{ flex: 1 }} />

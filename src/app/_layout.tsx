@@ -1,3 +1,4 @@
+import { Caveat_600SemiBold } from '@expo-google-fonts/caveat';
 import { IBMPlexMono_400Regular, IBMPlexMono_600SemiBold } from '@expo-google-fonts/ibm-plex-mono';
 import {
   Newsreader_400Regular,
@@ -34,6 +35,7 @@ export default function RootLayout() {
     IBMPlexMono_400Regular,
     IBMPlexMono_600SemiBold,
     SpecialElite_400Regular,
+    Caveat_600SemiBold,
   });
   const { ready, user, init } = useAuth();
   const c = useTheme();

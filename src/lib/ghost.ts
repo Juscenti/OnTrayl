@@ -91,3 +91,37 @@ export function describeGap(metres: number, seconds: number | null) {
   const s = seconds == null ? null : Math.abs(Math.round(seconds));
   return `${m} m${s != null ? ` / ${s} s` : ''} ${ahead ? 'ahead' : 'behind'}`;
 }
+
+/** Position and heading (degrees from north) after `metres` along the ghost's track. */
+export function positionAtDistance(g: Ghost, metres: number): { pos: LatLng; bearing: number } | null {
+  if (metres < 0 || metres > g.totalM) return null;
+  const i = bracket(g.cum, metres);
+  const a = g.points[i];
+  const b = g.points[i + 1];
+  const f = (metres - g.cum[i]) / (g.cum[i + 1] - g.cum[i] || 1);
+  const pos = { lat: a.lat + (b.lat - a.lat) * f, lng: a.lng + (b.lng - a.lng) * f };
+  const y = Math.sin(((b.lng - a.lng) * Math.PI) / 180) * Math.cos((b.lat * Math.PI) / 180);
+  const x =
+    Math.cos((a.lat * Math.PI) / 180) * Math.sin((b.lat * Math.PI) / 180) -
+    Math.sin((a.lat * Math.PI) / 180) * Math.cos((b.lat * Math.PI) / 180) * Math.cos(((b.lng - a.lng) * Math.PI) / 180);
+  return { pos, bearing: ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360 };
+}
+
+export type GhostPrint = { pos: LatLng; bearing: number; left: boolean; fade: number };
+
+/**
+ * The ghost leaves pale footprints behind it: one every `every` metres over the last `trail`
+ * metres, alternating feet, fading with age (fade 1 = newest).
+ * Prints are snapped to fixed distances so they don't slide as the ghost moves.
+ */
+export function ghostPrints(g: Ghost, ghostMetres: number, trail = 70, every = 7): GhostPrint[] {
+  const out: GhostPrint[] = [];
+  const newest = Math.floor(ghostMetres / every) * every;
+  for (let d = newest, n = 0; d >= Math.max(0, ghostMetres - trail); d -= every, n++) {
+    const at = positionAtDistance(g, d);
+    if (!at) continue;
+    const step = Math.round(d / every);
+    out.push({ ...at, left: step % 2 === 0, fade: 1 - (ghostMetres - d) / trail });
+  }
+  return out;
+}

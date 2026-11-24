@@ -1,11 +1,12 @@
 import { createRoute, getRoute, listRoutes, refreshRouteStats, routePath } from '@/db/routes';
-import { getPoints, getRun, listLooseRuns, setRunResult, setRunRoute } from '@/db/runs';
+import { getPoints, getRun, listLooseRuns, setRunResult, setRunRoute, setRunWeather } from '@/db/runs';
 import type { Run } from '@/db/types';
 
 import { ghostTimeAt, makeRaceGhost } from './ghost';
 import { checkWeeklyGoal, notifyRouteBest } from './notify';
 import { sameRoute, shapeOf, simplify } from './route-match';
 import { gapSeconds } from './units';
+import { currentWeather } from './weather';
 
 export type FinishOutcome = {
   /** Route the run was attached to, if any. */
@@ -76,6 +77,9 @@ export async function processFinishedRun(runId: number): Promise<FinishOutcome> 
       });
     }
   }
+
+  const w = await currentWeather();
+  if (w) await setRunWeather(run.id, w.tempC, w.code);
 
   await checkWeeklyGoal().catch(() => {});
   return out;

@@ -2,6 +2,7 @@ import { Text, View } from 'react-native';
 
 import type { Pin, PrivacyZone } from '@/db/types';
 import { segments, type LatLng } from '@/lib/geo';
+import type { GhostPrint } from '@/lib/ghost';
 import { stateOf } from '@/lib/pins';
 import { zoneCircle } from '@/lib/privacy';
 import { useTheme } from '@/theme';
@@ -115,6 +116,74 @@ export function GhostDot({ pos }: { pos: LatLng | null }) {
       <CircleLayer
         id="ghost-dot"
         style={{ circleRadius: 8, circleColor: c.panel, circleOpacity: 0.4, circleStrokeColor: c.ghost, circleStrokeWidth: 3 }}
+      />
+    </ShapeSource>
+  );
+}
+
+/** Offset a point by metres forward/sideways along a bearing (degrees from north). */
+function offset(p: LatLng, bearing: number, fwd: number, side: number): [number, number] {
+  const b = (bearing * Math.PI) / 180;
+  const dn = fwd * Math.cos(b) - side * Math.sin(b);
+  const de = fwd * Math.sin(b) + side * Math.cos(b);
+  return [p.lng + de / (111_320 * Math.cos((p.lat * Math.PI) / 180)), p.lat + dn / 111_320];
+}
+
+/**
+ * The ghost's footprints: pale prints behind the ghost, fading with age, so you can see it
+ * running instead of a dot. Apple Maps (Expo Go) gets drawn feet; Mapbox gets heel + sole marks.
+ */
+export function GhostTrail({ prints }: { prints: GhostPrint[] }) {
+  const c = useTheme();
+  if (!prints.length) return null;
+  if (rnm) {
+    const M = rnm;
+    return (
+      <>
+        {prints.map((p, i) => (
+          <M.Marker
+            key={`gp${i}-${p.pos.lat.toFixed(6)}`}
+            coordinate={ll(p.pos)}
+            anchor={{ x: 0.5, y: 0.5 }}
+            flat
+            tracksViewChanges={false}>
+            <View
+              style={{
+                width: 10,
+                height: 16,
+                alignItems: 'center',
+                opacity: 0.25 + 0.6 * p.fade,
+                transform: [{ rotate: `${p.bearing}deg` }, { scaleX: p.left ? -1 : 1 }, { translateX: p.left ? -2 : 2 }],
+              }}>
+              <View style={{ flexDirection: 'row', gap: 1 }}>
+                {[0, 1, 2].map((t) => (
+                  <View key={t} style={{ width: 2, height: 2, borderRadius: 1, backgroundColor: c.ghost }} />
+                ))}
+              </View>
+              <View style={{ width: 5, height: 7, borderRadius: 3, backgroundColor: c.ghost, marginTop: 0.5 }} />
+              <View style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: c.ghost, marginTop: 0.5 }} />
+            </View>
+          </M.Marker>
+        ))}
+      </>
+    );
+  }
+  const features: GeoJSON.Feature<GeoJSON.Point>[] = prints.flatMap((p) => {
+    const side = p.left ? -0.35 : 0.35;
+    return [
+      { type: 'Feature', properties: { k: 'sole', o: p.fade }, geometry: { type: 'Point', coordinates: offset(p.pos, p.bearing, 0.5, side) } },
+      { type: 'Feature', properties: { k: 'heel', o: p.fade }, geometry: { type: 'Point', coordinates: offset(p.pos, p.bearing, -0.6, side) } },
+    ];
+  });
+  return (
+    <ShapeSource id="ghost-trail-src" shape={{ type: 'FeatureCollection', features }}>
+      <CircleLayer
+        id="ghost-trail"
+        style={{
+          circleColor: c.ghost,
+          circleRadius: ['match', ['get', 'k'], 'sole', 3.4, 2.4],
+          circleOpacity: ['+', 0.2, ['*', 0.6, ['get', 'o']]],
+        }}
       />
     </ShapeSource>
   );
