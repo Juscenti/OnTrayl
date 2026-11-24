@@ -1,4 +1,4 @@
-import { cumulative, haversine, type LatLng, type TrackPoint } from './geo';
+import { cumulative, type LatLng, type TrackPoint } from './geo';
 
 /** A saved run prepared for racing: positions indexed by active time and distance. */
 export type Ghost = {
@@ -155,57 +155,6 @@ export function orientTrack(points: TrackPoint[], dir: RaceDir, fromM = 0): Trac
     elapsedMs: 0,
   };
   return [first, ...pts.slice(i + 1).map((p) => ({ ...p, elapsedMs: p.elapsedMs - t0 }))];
-}
-
-/** Where a race can start on a ghost's track, and how far you are from each option. */
-export type StartOption = {
-  key: 'start' | 'end' | 'here';
-  dir: RaceDir;
-  fromM: number;
-  at: LatLng;
-  /** Metres from you to this start line, or null without a location. */
-  away: number | null;
-};
-
-/** Distance from `me` to a point on the track, by nearest vertex (fine at GPS density). */
-function nearestOnTrack(points: LatLng[], cum: number[], me: LatLng) {
-  let best = { d: Infinity, along: 0, at: points[0] };
-  for (let i = 0; i < points.length; i++) {
-    const d = haversine(me, points[i]);
-    if (d < best.d) best = { d, along: cum[i], at: points[i] };
-  }
-  return best;
-}
-
-/**
- * Start options for racing a ghost: its start (same direction), its finish (reversed), and —
- * if you're on the route away from both ends — right here, in the direction `hereDir`.
- * Sorted nearest first, so options[0] is the sensible default.
- */
-export function startOptions(points: TrackPoint[], me: LatLng | null, hereDir: RaceDir = 'same', onRouteM = 60): StartOption[] {
-  if (points.length < 2) return [];
-  const cum = cumulative(points);
-  const total = cum[cum.length - 1];
-  const first = points[0];
-  const last = points[points.length - 1];
-  const opts: StartOption[] = [
-    { key: 'start', dir: 'same', fromM: 0, at: first, away: me ? haversine(me, first) : null },
-    { key: 'end', dir: 'reverse', fromM: 0, at: last, away: me ? haversine(me, last) : null },
-  ];
-  if (me) {
-    const near = nearestOnTrack(points, cum, me);
-    const farFromEnds = near.along > 150 && total - near.along > 150;
-    if (near.d <= onRouteM && farFromEnds) {
-      opts.push({
-        key: 'here',
-        dir: hereDir,
-        fromM: hereDir === 'same' ? near.along : total - near.along,
-        at: near.at,
-        away: near.d,
-      });
-    }
-  }
-  return me ? opts.sort((a, b) => (a.away ?? 0) - (b.away ?? 0)) : opts;
 }
 
 /** The ghost for a race: its own pre-line part trimmed, then oriented for this race. */

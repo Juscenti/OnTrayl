@@ -5,7 +5,8 @@ import { getPoints, getRun } from '@/db/runs';
 import type { Route, Run, RunType } from '@/db/types';
 import { say } from '@/lib/cues';
 import { lead, lostLead, tap } from '@/lib/haptics';
-import { haversine, type TrackPoint } from '@/lib/geo';
+import type { TrackPoint } from '@/lib/geo';
+import { makeTrack, nearestAlong } from '@/lib/race-join';
 import { gap, raceGhostFor, type Ghost, type RaceDir } from '@/lib/ghost';
 import { onTrack, pauseRun, resumeIfActive, startRun, stopRun } from '@/lib/tracking';
 import { useSettings } from '@/store/settings';
@@ -80,7 +81,7 @@ export const useRunStore = create<RunState>((set, get) => ({
     const run = await getRun(id);
     const extras = await loadExtras(run);
     set({ run, points: [], distance: 0, lastFix: null, lastCueAt: 0, wasAhead: null, ...extras });
-    if (extras.ghost && extras.route) say(`Run started. Head to the ${extras.route.name} start line; your ghost waits there.`);
+    if (extras.ghost && extras.route) say(`Run started. Join ${extras.route.name} anywhere, either way, and your ghost starts with you.`);
     else say('Run started.');
   },
 
@@ -129,7 +130,13 @@ onTrack(({ accepted, raw, run }) => {
   const s = useRunStore.getState();
   if (!s.run || s.run.id !== run.id) return;
   const points = accepted.length ? [...s.points, ...accepted] : s.points;
+  const justJoined = s.run.race_offset_ms == null && run.race_offset_ms != null;
   useRunStore.setState({ run, points, distance: run.distance_m, lastFix: raw ?? s.lastFix });
+  // The race just started: rebuild the ghost from where (and which way) the runner joined.
+  if (justJoined) {
+    loadExtras(run).then((extras) => useRunStore.setState({ ghost: extras.ghost, wasAhead: null }));
+    return;
+  }
 
   const distance = run.distance_m;
   const unitKm = useSettings.getState().units === 'km';
@@ -165,12 +172,8 @@ onTrack(({ accepted, raw, run }) => {
   if (Math.abs(g.metres) > 5 || s.wasAhead == null) useRunStore.setState({ wasAhead: ahead });
 });
 
-/** Distance from a point to the start of the route being raced (for the "head to the line" banner). */
-export function metresToStart(run: Run | null, route: Route | null, at: { lat: number; lng: number } | null) {
-  if (!at) return null;
-  if (run?.race_start_lat != null && run.race_start_lng != null) {
-    return haversine(at, { lat: run.race_start_lat, lng: run.race_start_lng });
-  }
-  if (!route) return null;
-  return haversine(at, { lat: route.start_lat, lng: route.start_lng });
+/** How far the runner is from the ghost's route (anywhere on it), before the race starts. */
+export function metresToRoute(ghost: Ghost | null, at: { lat: number; lng: number } | null) {
+  if (!ghost || !at || ghost.points.length < 2) return null;
+  return nearestAlong(makeTrack(ghost.points), at).off;
 }

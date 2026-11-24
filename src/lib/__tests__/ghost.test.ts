@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 
 import type { TrackPoint } from '../geo';
-import { gap, makeGhost, orientTrack, startOptions } from '../ghost';
+import { gap, makeGhost, orientTrack } from '../ghost';
 
 // 1 km due north, 10 m per point. First half slow (5 s / 10 m), second half fast (3 s / 10 m).
 function track(): TrackPoint[] {
@@ -34,24 +34,5 @@ describe('orientTrack', () => {
     const g = makeGhost(1, orientTrack(track(), 'reverse'))!;
     const r = gap(g, 150_000, 500);
     expect(Math.abs(r.metres)).toBeLessThan(1);
-  });
-});
-
-describe('startOptions', () => {
-  it('offers both ends and picks the nearer one first', () => {
-    const nearEnd = { lat: 51.5 + 1000 / 111_320, lng: 0.0001 };
-    const opts = startOptions(track(), nearEnd);
-    expect(opts[0].key).toBe('end');
-    expect(opts[0].dir).toBe('reverse');
-  });
-  it('offers "here" when you are on the route away from the ends', () => {
-    const middle = { lat: 51.5 + 400 / 111_320, lng: 0.0001 };
-    const opts = startOptions(track(), middle, 'reverse');
-    expect(opts[0].key).toBe('here');
-    expect(Math.abs(opts[0].fromM - 600)).toBeLessThan(5); // 600 m along the reversed route
-  });
-  it('has no "here" option off the route', () => {
-    const away = { lat: 51.5 + 400 / 111_320, lng: 0.01 };
-    expect(startOptions(track(), away).map((o) => o.key)).not.toContain('here');
   });
 });

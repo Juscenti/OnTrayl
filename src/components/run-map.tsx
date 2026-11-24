@@ -10,7 +10,7 @@ import { usePrivacyZones } from '@/lib/privacy';
 import { usePins } from '@/lib/pins';
 import { clock, distNum, gapSeconds, pace, paceUnit, shortDist, unitLabel } from '@/lib/units';
 import { useTabBarSpace } from '@/hooks/use-tab-bar-space';
-import { metresToStart, useRunStore } from '@/store/run-store';
+import { metresToRoute, useRunStore } from '@/store/run-store';
 import { useSettings } from '@/store/settings';
 import { useTogether } from '@/store/together';
 import { F, makeStyles, useTheme } from '@/theme';
@@ -61,7 +61,7 @@ export function RunMap() {
   const moving = run ? movingMs(now) : 0;
   const r = race(now);
   const ghostGap = useMemo(() => (ghost && r.started ? gap(ghost, r.ms, r.m) : null), [ghost, r.started, r.ms, r.m]);
-  const toStart = ghost && !r.started ? metresToStart(run, route, lastFix) : null;
+  const toRoute = ghost && !r.started ? metresToRoute(ghost, lastFix) : null;
   const tabSpace = useTabBarSpace();
   const { height: screenH } = useWindowDimensions();
   const raceNote =
@@ -128,7 +128,9 @@ export function RunMap() {
         <View style={s.lineBanner}>
           <Text style={s.lineBig}>Ghost ready</Text>
           <Label>
-            {toStart != null ? `Starts at the line · ${shortDist(toStart, units)} away` : 'Head to the start line'}
+            {toRoute != null && toRoute > 25
+              ? `Join the route anywhere, either way · ${shortDist(toRoute, units)} away`
+              : 'On the route · start running and your ghost goes with you'}
           </Label>
         </View>
       ) : ghostGap ? (

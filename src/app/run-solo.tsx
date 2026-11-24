@@ -1,19 +1,15 @@
-import * as Location from 'expo-location';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 
 import { Button, Label, P, Segmented } from '@/components/kit';
 import { SheetHeader } from '@/components/sheet-header';
 import { listRoutes, setStarred } from '@/db/routes';
-import { Choice } from '@/components/settings-ui';
-import { getPoints, getRun, listRunsOnRoute } from '@/db/runs';
+import { listRunsOnRoute } from '@/db/runs';
 import type { Run, RouteSummary } from '@/db/types';
 import { shortDateTime } from '@/lib/time';
 import { ensurePermissions } from '@/lib/tracking';
-import { haversine, type LatLng, type TrackPoint } from '@/lib/geo';
-import { makeRaceGhost, startOptions, type RaceDir, type StartOption } from '@/lib/ghost';
-import { clock, dist, shortDist } from '@/lib/units';
+import { clock, dist } from '@/lib/units';
 import { useRunStore } from '@/store/run-store';
 import { useSettings } from '@/store/settings';
 import { F, makeStyles, useTheme } from '@/theme';
@@ -32,10 +28,6 @@ export default function RunSoloSheet() {
   const [runsOnRoute, setRunsOnRoute] = useState<Run[]>([]);
   const [pickedRun, setPickedRun] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
-  const [me, setMe] = useState<LatLng | null>(null);
-  const [ghostTrack, setGhostTrack] = useState<TrackPoint[]>([]);
-  const [startKey, setStartKey] = useState<StartOption['key'] | null>(null);
-  const [hereDir, setHereDir] = useState<RaceDir>('same');
   const start = useRunStore((st) => st.start);
 
   const load = () => listRoutes().then(setRoutes);
@@ -51,30 +43,8 @@ export default function RunSoloSheet() {
   }, [routeId]);
 
   const route = routes.find((r) => r.id === routeId) ?? null;
-  // Where am I? Used to suggest the nearest start line.
-  useEffect(() => {
-    Location.getLastKnownPositionAsync()
-      .then((l) => (l ? l : Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced })))
-      .then((l) => l && setMe({ lat: l.coords.latitude, lng: l.coords.longitude }))
-      .catch(() => {});
-  }, []);
-
   const ghostRunId =
     route == null ? null : pick === 'best' ? route.best_run_id : pick === 'last' ? route.last_run_id : pickedRun;
-
-  // The chosen ghost's track (from its own start line), for start options.
-  useEffect(() => {
-    if (!ghostRunId) return;
-    (async () => {
-      const gr = await getRun(ghostRunId);
-      const pts = await getPoints(ghostRunId);
-      setGhostTrack(makeRaceGhost(ghostRunId, pts, gr?.race_offset_ms ?? null)?.points ?? []);
-    })();
-  }, [ghostRunId]);
-
-  const options = useMemo(() => startOptions(ghostTrack, me, hereDir), [ghostTrack, me, hereDir]);
-  const chosen = options.find((o) => o.key === startKey) ?? options[0] ?? null;
-  const isLoop = ghostTrack.length > 1 && haversine(ghostTrack[0], ghostTrack[ghostTrack.length - 1]) < 60;
 
   async function go(race: boolean) {
     setBusy(true);
@@ -88,14 +58,8 @@ export default function RunSoloSheet() {
         Alert.alert('Heads up', 'Location is set to "While using". Tracking may stop when the screen locks. Choose "Always" in Settings to fix this.');
       }
       if (race && route && ghostRunId) {
-        await start({
-          type: 'solo_race',
-          routeId: route.id,
-          ghostRunId,
-          raceDir: chosen?.dir ?? 'same',
-          raceFromM: chosen?.fromM ?? 0,
-          raceStart: chosen?.at ?? null,
-        });
+        // No start line to pick: the race starts wherever the runner joins the route, either way.
+        await start({ type: 'solo_race', routeId: route.id, ghostRunId });
       } else {
         await start({ type: 'solo' });
       }
@@ -115,7 +79,7 @@ export default function RunSoloSheet() {
       <View style={{ gap: 4, marginTop: 8 }}>
         <Label>Race a route</Label>
         <P dim>
-          Your ghost waits at the start line and sets off when you cross it. Free runs on a saved route count too, and a
+          Join the route at either end or anywhere along it, going either way. Your ghost starts from that spot, in your direction, as soon as you’re moving. Free runs on a saved route count too, and a
           second similar run saves a new route.
         </P>
       </View>
@@ -175,59 +139,9 @@ export default function RunSoloSheet() {
                 <Text style={s.runTime}>{clock(run.moving_time_s)}</Text>
               </Pressable>
             ))}
-          {options.length > 0 ? (
-            <>
-              <Label>Where do you start?</Label>
-              {options.map((o) => {
-                const on = chosen?.key === o.key;
-                const title =
-                  o.key === 'start'
-                    ? isLoop
-                      ? 'The usual way round'
-                      : 'From the start'
-                    : o.key === 'end'
-                      ? isLoop
-                        ? 'The other way round'
-                        : 'From the finish, backwards'
-                      : 'From right here';
-                const note =
-                  o.key === 'start'
-                    ? 'Same direction as your ghost'
-                    : o.key === 'end'
-                      ? 'Your ghost runs its route in reverse'
-                      : 'Join the route where you are';
-                return (
-                  <Pressable
-                    key={o.key}
-                    accessibilityRole="radio"
-                    accessibilityState={{ selected: on }}
-                    onPress={() => setStartKey(o.key)}
-                    style={[s.startRow, on && s.routeOn]}>
-                    <View style={{ flex: 1, gap: 2 }}>
-                      <Text style={s.startTitle}>{title}</Text>
-                      <Label>{note}</Label>
-                    </View>
-                    <Text style={s.away}>{o.away != null ? shortDist(o.away, units) : ''}</Text>
-                  </Pressable>
-                );
-              })}
-              {chosen?.key === 'here' ? (
-                <Choice<RaceDir>
-                  label="Run towards"
-                  value={hereDir}
-                  onChange={setHereDir}
-                  options={[
-                    { value: 'same', label: 'The finish' },
-                    { value: 'reverse', label: 'The start' },
-                  ]}
-                />
-              ) : null}
-              {me ? <Label>Nearest first. Your ghost waits at that line.</Label> : null}
-            </>
-          ) : null}
           <Button
             title={`Race ${route.name}`}
-            subtitle={chosen?.dir === 'reverse' ? 'Backwards · ghost waits at the line' : 'Ghost starts at the line'}
+            subtitle="Join it anywhere, either way"
             onPress={() => go(true)}
             busy={busy}
             disabled={!ghostRunId}
@@ -270,19 +184,5 @@ const useStyles = makeStyles((c) => ({
     backgroundColor: c.panel,
   },
   runText: { color: c.text, fontFamily: F.mono, fontSize: 14 },
-  startRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    minHeight: 60,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: c.line,
-    backgroundColor: c.panel,
-  },
-  startTitle: { color: c.text, fontFamily: F.serif, fontSize: 17 },
-  away: { color: c.accentInk, fontFamily: F.display, fontSize: 18 },
   runTime: { color: c.text, fontFamily: F.display, fontSize: 18 },
 }));

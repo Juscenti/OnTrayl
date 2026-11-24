@@ -2,14 +2,15 @@ import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
 
 import { getRoute } from '@/db/routes';
-import { addPoints, createRun, finishRun, getActiveRun, getLastMovingPoint, getRun, setPaused, setRaceStart } from '@/db/runs';
+import { addPoints, createRun, finishRun, getActiveRun, getLastMovingPoint, getPoints, getRun, setPaused, setRaceJoin } from '@/db/runs';
 import type { Run, RunType } from '@/db/types';
 import { useSettings } from '@/store/settings';
 
 import { say } from './cues';
 import { thud } from './haptics';
 import { acceptFix, haversine, type TrackPoint } from './geo';
-import { MATCH } from './route-match';
+import { makeRaceGhost } from './ghost';
+import { decideJoin, JOIN, makeTrack, nearestAlong, type JoinSample, type Track } from './race-join';
 import { clock } from './units';
 
 export const LOCATION_TASK = 'mytrail-run-tracking';
@@ -41,28 +42,53 @@ export function isStationary(fixes: TrackPoint[], now: number) {
 // --- ghost race start line ------------------------------------------------------------------
 
 let announcedFor: number | null = null;
+let joinSamples: JoinSample[] = [];
+let trackCache: { runId: number; track: Track; name: string } | null = null;
 
-async function checkStartLine(run: Run, p: TrackPoint, distanceNow: number) {
-  if (!run.ghost_run_id || run.race_offset_ms != null || !run.route_id) return run;
-  const route = await getRoute(run.route_id);
-  if (!route) return run;
-  // The race's own start line (either end, or a point part-way along), else the route start.
-  const line =
-    run.race_start_lat != null && run.race_start_lng != null
-      ? { lat: run.race_start_lat, lng: run.race_start_lng }
-      : { lat: route.start_lat, lng: route.start_lng };
-  const toStart = haversine(p, line);
-  if (toStart <= MATCH.startLineM) {
-    await setRaceStart(run.id, p.elapsedMs, distanceNow);
-    say('Go! Your ghost is off.');
-    thud();
-    return (await getRun(run.id)) ?? run;
-  }
-  if (toStart <= MATCH.announceM && announcedFor !== run.id) {
+/** The ghost's route as raced from its own start line, cached for the active run. */
+async function ghostTrack(run: Run) {
+  if (trackCache?.runId === run.id) return trackCache;
+  const ghostRun = await getRun(run.ghost_run_id!);
+  const pts = await getPoints(run.ghost_run_id!);
+  const base = makeRaceGhost(run.ghost_run_id!, pts, ghostRun?.race_offset_ms ?? null)?.points ?? [];
+  const route = run.route_id ? await getRoute(run.route_id) : null;
+  trackCache = { runId: run.id, track: makeTrack(base), name: route?.name ?? 'your' };
+  return trackCache;
+}
+
+/**
+ * Automatic race start. No start line to pick: once the runner has moved ~15 m along the ghost's
+ * route (from either end or anywhere in between), the race starts where they joined, in the
+ * direction they're going, and the ghost is rebuilt to match.
+ */
+async function checkJoin(run: Run, p: TrackPoint, distanceNow: number) {
+  if (!run.ghost_run_id || run.race_offset_ms != null) return run;
+  const g = await ghostTrack(run);
+  if (g.track.points.length < 2) return run;
+  const n = nearestAlong(g.track, p);
+
+  if (n.off <= JOIN.nearM && n.off > JOIN.onRouteM && announcedFor !== run.id) {
     announcedFor = run.id;
-    say(`${route.name} ghost ready. It starts at the line, ${Math.round(toStart)} metres ahead.`);
+    say(`${g.name} ghost ready. Join the route anywhere, either way, and it starts with you.`);
   }
-  return run;
+
+  joinSamples.push({ along: n.along, off: n.off, elapsedMs: p.elapsedMs, distM: distanceNow, at: n.at });
+  if (joinSamples.length > 30) joinSamples.shift();
+  const join = decideJoin(joinSamples, g.track.total);
+  if (!join) return run;
+
+  await setRaceJoin(run.id, {
+    movingMs: join.start.elapsedMs,
+    metres: join.start.distM,
+    dir: join.dir,
+    fromM: join.fromM,
+    at: join.start.at,
+  });
+  joinSamples = [];
+  const where = join.fromM === 0 ? (join.dir === 'reverse' ? ' from the finish, backwards' : '') : ' from here';
+  say(`Ghost on${where}. Go!`);
+  thud();
+  return (await getRun(run.id)) ?? run;
 }
 
 // --- main handler ---------------------------------------------------------------------------
@@ -135,7 +161,7 @@ async function handleLocations(locations: Location.LocationObject[]) {
       prev = p;
     }
 
-    run = await checkStartLine(run, p, run.distance_m + added);
+    run = await checkJoin(run, p, run.distance_m + added);
 
     if (useSettings.getState().auto_pause && isStationary(recent, p.t)) {
       await flush(run, accepted, pausedPoints, added);
@@ -244,6 +270,9 @@ export async function startRun(opts: {
   recent.length = 0;
   pausedAt = null;
   lastSeenT = 0;
+  joinSamples = [];
+  trackCache = null;
+  announcedFor = null;
   lastNotifAt = 0;
   await startUpdates();
   return id;

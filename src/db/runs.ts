@@ -199,3 +199,21 @@ export const deleteRun = (id: number) => db.runAsync('DELETE FROM runs WHERE id 
 
 export const setRunWeather = (runId: number, tempC: number, code: number) =>
   db.runAsync('UPDATE runs SET weather_c = ?, weather_code = ? WHERE id = ?', tempC, code, runId);
+
+/** The automatic ghost-race start: when, where and which way (only once per run). */
+export async function setRaceJoin(
+  runId: number,
+  j: { movingMs: number; metres: number; dir: 'same' | 'reverse'; fromM: number; at: { lat: number; lng: number } },
+) {
+  await db.runAsync(
+    `UPDATE runs SET race_offset_ms = ?, race_offset_m = ?, race_dir = ?, race_from_m = ?, race_start_lat = ?, race_start_lng = ?
+     WHERE id = ? AND race_offset_ms IS NULL`,
+    j.movingMs,
+    j.metres,
+    j.dir,
+    j.fromM,
+    j.at.lat,
+    j.at.lng,
+    runId,
+  );
+}
