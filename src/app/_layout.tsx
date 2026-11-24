@@ -6,21 +6,26 @@ import {
 } from '@expo-google-fonts/newsreader';
 import { Oswald_600SemiBold, Oswald_700Bold } from '@expo-google-fonts/oswald';
 import { SpecialElite_400Regular } from '@expo-google-fonts/special-elite';
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import { useFonts } from 'expo-font';
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
+import { useEffect } from 'react';
 
-import { AnimatedSplashOverlay } from '@/components/animated-icon';
+import { Intro } from '@/components/intro';
+import { useAuth } from '@/lib/auth';
 import { F, useNativeAppearanceSync, useTheme } from '@/theme';
 // Defines the background location task at startup so Android can deliver updates to it.
 import '@/lib/tracking';
 
 SplashScreen.preventAutoHideAsync();
 
-
+/**
+ * Launch → (native splash while fonts and the session load) → V1 intro over the app →
+ * logged out ? Welcome : Home. The session persists across restarts (see src/lib/auth).
+ */
 export default function RootLayout() {
-  const [loaded, error] = useFonts({
+  const [fontsLoaded, fontError] = useFonts({
     Oswald_600SemiBold,
     Oswald_700Bold,
     Newsreader_400Regular,
@@ -30,20 +35,33 @@ export default function RootLayout() {
     IBMPlexMono_600SemiBold,
     SpecialElite_400Regular,
   });
+  const { ready, user, init } = useAuth();
   const c = useTheme();
   useNativeAppearanceSync();
+
+  useEffect(() => {
+    init();
+  }, [init]);
+
+  if ((!fontsLoaded && !fontError) || !ready) return null;
+
   const base = c.dark ? DarkTheme : DefaultTheme;
   const navTheme = {
     ...base,
-    colors: { ...base.colors, background: c.bg, card: c.bg, primary: c.accentInk, text: c.text, border: c.line, notification: c.brick },
+    colors: {
+      ...base.colors,
+      background: c.bg,
+      card: c.bg,
+      primary: c.accentInk,
+      text: c.text,
+      border: c.line,
+      notification: c.brick,
+    },
   };
-  // Keep the splash up until the fonts are ready; fall back to system fonts if they fail.
-  if (!loaded && !error) return null;
 
   return (
     <ThemeProvider value={navTheme}>
-      <StatusBar style={c.dark ? 'light' : 'dark'} />
-      <AnimatedSplashOverlay />
+      <StatusBar style={user && c.dark ? 'light' : 'dark'} />
       <Stack
         screenOptions={{
           headerStyle: { backgroundColor: c.bg },
@@ -52,10 +70,16 @@ export default function RootLayout() {
           headerShadowVisible: false,
           contentStyle: { backgroundColor: c.bg },
         }}>
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="run/[id]" options={{ title: 'Run' }} />
-        <Stack.Screen name="record" options={{ title: 'New soundmark', presentation: 'modal' }} />
+        <Stack.Protected guard={!!user}>
+          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+          <Stack.Screen name="run/[id]" options={{ title: 'Run' }} />
+          <Stack.Screen name="record" options={{ title: 'New soundmark', presentation: 'modal' }} />
+        </Stack.Protected>
+        <Stack.Protected guard={!user}>
+          <Stack.Screen name="(auth)" options={{ headerShown: false }} />
+        </Stack.Protected>
       </Stack>
+      <Intro />
     </ThemeProvider>
   );
 }

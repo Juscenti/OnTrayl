@@ -1,6 +1,11 @@
 import { File } from 'expo-file-system';
 
-import { db, getPoints, listSoundmarks, listZones, type Run } from './db';
+import { db } from '@/db';
+import { listPins, setPinRemoteId } from '@/db/pins';
+import { getPoints, setRemoteId } from '@/db/runs';
+import type { Run } from '@/db/types';
+import { listZones } from '@/db/zones';
+
 import { inAnyZone, trimForSharing } from './privacy';
 import { supabase } from './supabase';
 
@@ -9,7 +14,8 @@ const ewktLine = (pts: { lat: number; lng: number }[]) =>
 const ewktPoint = (p: { lat: number; lng: number }) => `SRID=4326;POINT(${p.lng} ${p.lat})`;
 
 /**
- * Upload runs and soundmarks that are not on the server yet.
+ * Upload runs and sound pins that are not on the server yet.
+ * TODO(sync): pin categories need a column on public.soundmarks; photo and note pins, routes, friends and notifications aren't synced yet.
  * Points inside privacy zones never leave the phone; clips recorded inside one are skipped.
  */
 export async function syncAll(): Promise<{ runs: number; clips: number; skippedClips: number }> {
@@ -33,7 +39,7 @@ export async function syncAll(): Promise<{ runs: number; clips: number; skippedC
         started_at: new Date(run.started_at).toISOString(),
         ended_at: run.ended_at ? new Date(run.ended_at).toISOString() : null,
         distance_m: run.distance_m,
-        moving_ms: run.moving_ms,
+        moving_ms: Math.round(run.moving_time_s * 1000),
         path: pts.length >= 2 ? ewktLine(pts) : null,
       })
       .select('id')
@@ -53,20 +59,21 @@ export async function syncAll(): Promise<{ runs: number; clips: number; skippedC
       const { error: e2 } = await supabase.from('run_points').insert(chunk);
       if (e2) throw e2;
     }
-    await db.runAsync('UPDATE runs SET remote_id = ? WHERE id = ?', data.id, run.id);
+    await setRemoteId(run.id, data.id);
     runs++;
   }
 
   let clips = 0;
   let skippedClips = 0;
-  for (const s of (await listSoundmarks()).filter((x) => !x.remote_id)) {
+  for (const s of (await listPins()).filter((x) => x.type === 'sound' && !x.remote_id && x.file_uri)) {
     if (inAnyZone(s, zones)) {
       skippedClips++;
       continue;
     }
-    const file = new File(s.uri);
+    const uri = s.file_uri!;
+    const file = new File(uri);
     if (!file.exists) continue;
-    const ext = s.uri.split('.').pop() || 'm4a';
+    const ext = uri.split('.').pop() || 'm4a';
     const path = `${user.id}/${s.created_at}.${ext}`;
     const { error: upErr } = await supabase.storage
       .from('soundmarks')
@@ -78,13 +85,14 @@ export async function syncAll(): Promise<{ runs: number; clips: number; skippedC
         user_id: user.id,
         location: ewktPoint(s),
         audio_path: path,
-        duration_s: s.duration_s,
+        duration_s: s.duration_s ?? 0,
+        visibility: s.visibility,
         created_at: new Date(s.created_at).toISOString(),
       })
       .select('id')
       .single();
     if (error) throw error;
-    await db.runAsync('UPDATE soundmarks SET remote_id = ? WHERE id = ?', data.id, s.id);
+    await setPinRemoteId(s.id, data.id);
     clips++;
   }
   return { runs, clips, skippedClips };
