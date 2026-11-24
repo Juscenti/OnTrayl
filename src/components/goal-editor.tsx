@@ -5,7 +5,7 @@ import { hm, M_PER_MI } from '@/lib/units';
 import { useSettings } from '@/store/settings';
 import { F, makeStyles } from '@/theme';
 
-import { Segmented } from './kit';
+import { Choice } from './settings-ui';
 
 const TIME_STEP = 30 * 60;
 
@@ -24,7 +24,7 @@ export function GoalEditor() {
 
   return (
     <View style={{ gap: 14 }}>
-      <Segmented<GoalType>
+      <Choice<GoalType>
         value={goal_type}
         onChange={setType}
         options={[

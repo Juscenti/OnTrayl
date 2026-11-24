@@ -1,17 +1,20 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, ScrollView, TextInput } from 'react-native';
+import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Button, H, Label, P, Panel, useInputStyle } from '@/components/kit';
+import { Button, Label, P } from '@/components/kit';
+import { MarginNote } from '@/components/scrapbook';
+import { Row, Section } from '@/components/settings-ui';
 import { clearAllData } from '@/db';
 import { authService, useAuth } from '@/lib/auth';
-import { makeStyles, useTheme } from '@/theme';
+import { F, makeStyles, useTheme } from '@/theme';
 
 /** Security: change email, change password, and wipe this phone. */
 export default function SecurityScreen() {
   const s = useStyles();
   const c = useTheme();
-  const input = useInputStyle();
+  const insets = useSafeAreaInsets();
   const { user, refresh, logOut } = useAuth();
   const kind = authService().kind;
   const [email, setEmail] = useState('');
@@ -79,78 +82,101 @@ export default function SecurityScreen() {
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView style={s.screen} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
-        <Panel>
-          <H>Email</H>
-          <Label>Now: {user?.email}</Label>
-          <TextInput
-            value={email}
-            onChangeText={setEmail}
-            placeholder="New email"
-            placeholderTextColor={c.dim}
-            autoCapitalize="none"
-            keyboardType="email-address"
-            autoComplete="email"
-            style={input.input}
-            accessibilityLabel="New email"
-          />
-          <Button title="Change email" kind="secondary" onPress={changeEmail} disabled={!validEmail} busy={busy === 'email'} />
-        </Panel>
+      <ScrollView style={s.screen} contentContainerStyle={[s.content, { paddingTop: insets.top + 6 }]} keyboardShouldPersistTaps="handled">
+        <Pressable accessibilityRole="button" accessibilityLabel="Back to settings" onPress={() => router.back()} hitSlop={10} style={s.back}>
+          <Text style={s.backText}>← Settings</Text>
+        </Pressable>
+        <View>
+          <Text style={s.title} accessibilityRole="header">
+            Security
+          </Text>
+          <View style={s.rule} />
+        </View>
 
-        <Panel>
-          <H>Password</H>
-          <TextInput
-            value={current}
-            onChangeText={setCurrent}
-            placeholder="Current password"
-            placeholderTextColor={c.dim}
-            secureTextEntry
-            autoComplete="current-password"
-            style={input.input}
-            accessibilityLabel="Current password"
-          />
-          <TextInput
-            value={next}
-            onChangeText={setNext}
-            placeholder="New password (6+ characters)"
-            placeholderTextColor={c.dim}
-            secureTextEntry
-            autoComplete="new-password"
-            style={input.input}
-            accessibilityLabel="New password"
-          />
-          <TextInput
-            value={confirm}
-            onChangeText={setConfirm}
-            placeholder="New password again"
-            placeholderTextColor={c.dim}
-            secureTextEntry
-            autoComplete="new-password"
-            style={input.input}
-            accessibilityLabel="Confirm new password"
-          />
-          <Button title="Change password" kind="secondary" onPress={changePassword} disabled={!validPw} busy={busy === 'password'} />
+        <Section n={1} title="Email">
+          <Row first label="Now" note={user?.email} />
+          <Field label="New email" value={email} onChange={setEmail} keyboard="email-address" autoComplete="email" />
+          <Button title="Change email" kind="secondary" onPress={changeEmail} disabled={!validEmail} busy={busy === 'email'} style={s.btn} />
+        </Section>
+
+        <Section n={2} title="Password">
+          <Field label="Current password" value={current} onChange={setCurrent} secure autoComplete="current-password" />
+          <Field label="New password · 6+ characters" value={next} onChange={setNext} secure autoComplete="new-password" />
+          <Field label="New password again" value={confirm} onChange={setConfirm} secure autoComplete="new-password" />
+          <Button title="Change password" kind="secondary" onPress={changePassword} disabled={!validPw} busy={busy === 'password'} style={s.btn} />
           {kind === 'local' ? (
-            <Label>Offline account: the password only protects this phone’s login. {/* TODO(auth) */}</Label>
+            <Label style={{ paddingBottom: 8 }}>Offline account: this only protects this phone’s login.{/* TODO(auth) */}</Label>
           ) : null}
-        </Panel>
+        </Section>
 
-        <Panel>
-          <H>Your data</H>
-          <P dim>
-            Your runs live on this phone first. {kind === 'supabase' ? 'Sync copies finished runs and sounds to your account; points inside privacy zones never leave the phone.' : 'Nothing leaves this phone with an offline account.'}
+        <Section n={3} title="Your data" note={<MarginNote text="careful" angle={-5} color={c.brick} />}>
+          <P dim style={{ paddingTop: 8 }}>
+            Your runs live on this phone first.{' '}
+            {kind === 'supabase'
+              ? 'Sync copies finished runs and sounds to your account; points inside privacy zones never leave the phone.'
+              : 'Nothing leaves this phone with an offline account.'}
           </P>
-          <Button title="Delete everything on this phone" kind="danger" onPress={wipe} />
+          <Button title="Delete everything on this phone" kind="danger" onPress={wipe} style={s.btn} />
           {/* TODO(account): delete the server-side account too (needs a Supabase edge function). */}
-        </Panel>
-
-        <Button title="Done" kind="ghost" onPress={() => router.back()} />
+        </Section>
       </ScrollView>
     </KeyboardAvoidingView>
   );
 }
 
+/** Typewriter field: caps label over an underlined line, like the login form. */
+function Field({
+  label,
+  value,
+  onChange,
+  secure,
+  keyboard,
+  autoComplete,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  secure?: boolean;
+  keyboard?: 'email-address';
+  autoComplete?: 'email' | 'current-password' | 'new-password';
+}) {
+  const s = useStyles();
+  const c = useTheme();
+  return (
+    <View style={s.field}>
+      <Label>{label}</Label>
+      <TextInput
+        value={value}
+        onChangeText={onChange}
+        secureTextEntry={secure}
+        keyboardType={keyboard}
+        autoComplete={autoComplete}
+        autoCapitalize="none"
+        autoCorrect={false}
+        placeholderTextColor={c.dim}
+        style={s.input}
+        accessibilityLabel={label}
+      />
+    </View>
+  );
+}
+
 const useStyles = makeStyles((c) => ({
   screen: { flex: 1, backgroundColor: c.bg },
-  content: { paddingHorizontal: 18, paddingTop: 12, paddingBottom: 48, gap: 16 },
+  content: { paddingHorizontal: 18, paddingBottom: 56, gap: 18 },
+  back: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
+  backText: { color: c.accentInk, fontFamily: F.monoBold, fontSize: 14 },
+  title: { color: c.accentInk, fontFamily: F.serif, fontSize: 40, lineHeight: 46 },
+  rule: { width: 28, height: 2, backgroundColor: c.brick, marginTop: 6 },
+  field: { gap: 2, paddingTop: 12 },
+  input: {
+    color: c.text,
+    fontFamily: F.mono,
+    fontSize: 17,
+    minHeight: 44,
+    borderBottomWidth: 1.5,
+    borderBottomColor: c.text,
+    paddingHorizontal: 2,
+  },
+  btn: { marginVertical: 12 },
 }));

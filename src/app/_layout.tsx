@@ -80,8 +80,8 @@ export default function RootLayout() {
             options={{ title: 'Weekly goal', headerShown: false, presentation: 'formSheet', sheetAllowedDetents: [0.6, 0.9], sheetGrabberVisible: true, sheetCornerRadius: 22 }}
           />
           <Stack.Screen name="notifications" options={{ title: 'Notifications' }} />
-          <Stack.Screen name="settings" options={{ title: 'Settings' }} />
-          <Stack.Screen name="security" options={{ title: 'Security' }} />
+          <Stack.Screen name="settings" options={{ title: 'Settings', headerShown: false }} />
+          <Stack.Screen name="security" options={{ title: 'Security', headerShown: false }} />
           <Stack.Screen name="profile-edit" options={{ title: 'Edit profile', presentation: 'modal' }} />
           <Stack.Screen
             name="run-solo"

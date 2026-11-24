@@ -4,7 +4,6 @@ import {
   Animated,
   Easing,
   Pressable,
-  Switch,
   Text,
   View,
   type StyleProp,
@@ -379,16 +378,23 @@ export function SettingRow({ label, note, children }: { label: string; note?: st
   );
 }
 
+/** Paper-and-paint switch: a paper slot; ON fills with green paint, says so, and the knob slides over. */
 export function Toggle({ value, onChange, label }: { value: boolean; onChange: (v: boolean) => void; label: string }) {
   const c = useTheme();
+  const s = useStyles();
   return (
-    <Switch
+    <Pressable
+      accessibilityRole="switch"
       accessibilityLabel={label}
-      value={value}
-      onValueChange={onChange}
-      trackColor={{ true: c.accent, false: c.line }}
-      thumbColor={c.panel}
-    />
+      accessibilityState={{ checked: value }}
+      onPress={() => onChange(!value)}
+      hitSlop={8}
+      style={s.toggleHit}>
+      <View style={[s.track, value ? { backgroundColor: c.accent, borderColor: c.accent } : null]}>
+        <Text style={[s.toggleWord, value ? { color: c.onAccent, left: 9 } : { right: 8 }]}>{value ? 'ON' : 'OFF'}</Text>
+        <View style={[s.knob, value ? { right: 3 } : { left: 3 }]} />
+      </View>
+    </Pressable>
   );
 }
 
@@ -525,5 +531,30 @@ const useStyles = makeStyles((c) => ({
     paddingVertical: 6,
   },
   settingLabel: { color: c.text, fontFamily: F.body, fontSize: 17 },
+  toggleHit: { minHeight: 44, justifyContent: 'center' },
+  track: {
+    width: 64,
+    height: 30,
+    borderRadius: 15,
+    borderWidth: 1.5,
+    borderColor: c.line,
+    backgroundColor: c.panelHi,
+    justifyContent: 'center',
+  },
+  toggleWord: { position: 'absolute', color: c.dim, fontFamily: F.monoBold, fontSize: 10, letterSpacing: 1 },
+  knob: {
+    position: 'absolute',
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: c.panel,
+    borderWidth: 1,
+    borderColor: c.line,
+    shadowColor: '#000',
+    shadowOpacity: 0.15,
+    shadowRadius: 2,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 2,
+  },
 }));
 
