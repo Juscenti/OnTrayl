@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -120,7 +120,7 @@ export function HoldButton({
   const c = useTheme();
   const s = useStyles();
   const look = buttonLook(c, kind);
-  const progress = useRef(new Animated.Value(0)).current;
+  const [progress] = useState(() => new Animated.Value(0));
   const anim = useRef<Animated.CompositeAnimation | null>(null);
 
   function start() {
@@ -390,7 +390,7 @@ export function Toggle({ value, onChange, label }: { value: boolean; onChange: (
 
 /** Fades content in once, for screens that load data. */
 export function FadeIn({ children }: { children: ReactNode }) {
-  const o = useRef(new Animated.Value(0)).current;
+  const [o] = useState(() => new Animated.Value(0));
   useEffect(() => {
     Animated.timing(o, { toValue: 1, duration: 200, useNativeDriver: true }).start();
   }, [o]);
