@@ -14,6 +14,8 @@ import {
 
 import { F, makeStyles, useTheme, type Palette } from '@/theme';
 
+import { Splotch } from './splotch';
+
 /**
  * Trayl design kit: a blend of the three concepts in docs/design.
  * V2 cream paper layout, serif headings, typewriter labels and hairlines; V1 tickets and stamps;
@@ -36,21 +38,19 @@ type ButtonProps = {
   subtitle?: string;
 };
 
-function buttonLook(c: Palette, kind: ButtonKind): { box: ViewStyle; text: TextStyle } {
+/** Paint colour and ink for each kind. Every button is a paint splotch (see splotch.tsx). */
+function buttonLook(c: Palette, kind: ButtonKind): { fill: string; text: TextStyle } {
   switch (kind) {
     case 'primary':
-      return { box: { backgroundColor: c.accent }, text: { color: c.onAccent } };
+      return { fill: c.accent, text: { color: c.onAccent } };
     case 'danger':
-      return { box: { backgroundColor: c.brick }, text: { color: c.onAccent } };
+      return { fill: c.brick, text: { color: c.onAccent } };
     case 'pal':
-      return { box: { backgroundColor: c.pal }, text: { color: c.onAccent } };
+      return { fill: c.pal, text: { color: c.onAccent } };
     case 'ghost':
-      return {
-        box: { backgroundColor: c.panel, borderWidth: 1.5, borderColor: c.accentInk, borderStyle: 'dashed' },
-        text: { color: c.accentInk },
-      };
+      return { fill: c.accentSoft, text: { color: c.accentInk } };
     default:
-      return { box: { backgroundColor: 'transparent', borderWidth: 1.5, borderColor: c.text }, text: { color: c.text } };
+      return { fill: c.line, text: { color: c.text } };
   }
 }
 
@@ -74,31 +74,34 @@ export function Button({
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? title}
       accessibilityHint={accessibilityHint}
+      accessibilityState={{ disabled: !!(disabled || busy), busy: !!busy }}
       onPress={onPress}
       onLongPress={onLongPress}
       disabled={disabled || busy}
-      style={({ pressed }) => [s.button, look.box, { opacity: disabled ? 0.4 : pressed ? 0.75 : 1 }, style]}>
-      {busy ? (
-        <ActivityIndicator color={look.text.color as string} />
-      ) : (
-        <>
-          <Text numberOfLines={1} adjustsFontSizeToFit style={[s.buttonText, look.text]}>
-            {title.toUpperCase()}
-          </Text>
-          {subtitle ? (
-            <Text numberOfLines={1} style={[s.buttonSub, { color: look.text.color }]}>
-              {subtitle}
+      style={({ pressed }) => [s.buttonOuter, { opacity: disabled ? 0.4 : pressed ? 0.8 : 1 }, pressed && s.pressed, style]}>
+      <Splotch color={look.fill} seed={`${kind}:${title}`} style={s.splotch} bodyStyle={s.button}>
+        {busy ? (
+          <ActivityIndicator color={look.text.color as string} />
+        ) : (
+          <>
+            <Text numberOfLines={1} adjustsFontSizeToFit style={[s.buttonText, look.text]}>
+              {title.toUpperCase()}
             </Text>
-          ) : null}
-        </>
-      )}
+            {subtitle ? (
+              <Text numberOfLines={1} style={[s.buttonSub, { color: look.text.color }]}>
+                {subtitle}
+              </Text>
+            ) : null}
+          </>
+        )}
+      </Splotch>
     </Pressable>
   );
 }
 
 /**
  * Press-and-hold button (UI rule 5): a bouncing phone can't trigger it.
- * The fill sweeps across while held; letting go early cancels.
+ * Darker paint sweeps across the splotch while held; letting go early cancels.
  */
 export function HoldButton({
   title,
@@ -149,23 +152,26 @@ export function HoldButton({
       onAccessibilityAction={onComplete}
       onPressIn={start}
       onPressOut={cancel}
-      style={[s.button, look.box, { overflow: 'hidden' }, style]}>
-      <Animated.View
-        pointerEvents="none"
-        style={[
-          s.holdFill,
-          {
-            backgroundColor: kind === 'secondary' || kind === 'ghost' ? c.accentSoft : 'rgba(0,0,0,0.22)',
-            width: progress.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }),
-          },
-        ]}
-      />
-      <Text numberOfLines={1} adjustsFontSizeToFit style={[s.buttonText, look.text]}>
-        {title.toUpperCase()}
-      </Text>
-      <Text numberOfLines={1} style={[s.buttonSub, { color: look.text.color }]}>
-        {hint.toLowerCase()}
-      </Text>
+      style={[s.buttonOuter, style]}>
+      <Splotch color={look.fill} seed={`hold:${kind}:${title}`} style={s.splotch} bodyStyle={[s.button, { overflow: 'hidden' }]}>
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            s.holdFill,
+            {
+              backgroundColor: kind === 'secondary' || kind === 'ghost' ? c.accent : 'rgba(0,0,0,0.25)',
+              opacity: kind === 'secondary' || kind === 'ghost' ? 0.35 : 1,
+              width: progress.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }),
+            },
+          ]}
+        />
+        <Text numberOfLines={1} adjustsFontSizeToFit style={[s.buttonText, look.text]}>
+          {title.toUpperCase()}
+        </Text>
+        <Text numberOfLines={1} style={[s.buttonSub, { color: look.text.color }]}>
+          {hint.toLowerCase()}
+        </Text>
+      </Splotch>
     </Pressable>
   );
 }
@@ -410,11 +416,15 @@ export const useInputStyle = makeStyles((c) => ({
 }));
 
 const useStyles = makeStyles((c) => ({
+  // Outer box takes the caller's layout (flex, minHeight); a small margin leaves room for the
+  // paint bulges and spatter so neighbours don't touch.
+  buttonOuter: { minHeight: 52, marginVertical: 3, marginHorizontal: 2 },
+  pressed: { transform: [{ scale: 0.97 }] },
+  splotch: { flexGrow: 1 },
   button: {
     minHeight: 52,
     paddingHorizontal: 18,
     paddingVertical: 8,
-    borderRadius: 6,
     alignItems: 'center',
     justifyContent: 'center',
   },

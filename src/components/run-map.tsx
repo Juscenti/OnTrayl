@@ -18,6 +18,7 @@ import { Button, HoldButton, Label, P, Stamp, Stat } from './kit';
 import { GhostDot, hasMapToken, MAP_STYLE, PinMarkers, PrivacyZones, RouteLine } from './map-layers';
 import { Camera, LocationPuck, MapView } from './mapbox';
 import { SharedTrack } from './shared-track';
+import { Splotch } from './splotch';
 
 function useTick(active: boolean) {
   const [now, setNow] = useState(() => Date.now());
@@ -268,12 +269,19 @@ function PauseSheet({
 
 function PinButton({ label, glyph, onPress }: { label: string; glyph: string; onPress: () => void }) {
   const s = useStyles();
+  const c = useTheme();
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({ pressed }) => [s.pinBtn, pressed && { opacity: 0.7 }]}>
-      <Text style={s.pinGlyph}>{glyph}</Text>
-      <Text style={s.pinLabel} numberOfLines={2}>
-        {label}
-      </Text>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => [s.pinOuter, pressed && { opacity: 0.75, transform: [{ scale: 0.97 }] }]}>
+      <Splotch color={c.line} seed={`pin:${label}`} style={{ flexGrow: 1 }} bodyStyle={s.pinBtn}>
+        <Text style={s.pinGlyph}>{glyph}</Text>
+        <Text style={s.pinLabel} numberOfLines={2}>
+          {label}
+        </Text>
+      </Splotch>
     </Pressable>
   );
 }
@@ -338,13 +346,9 @@ const useStyles = makeStyles((c) => ({
     borderColor: c.line,
   },
   pinRow: { flexDirection: 'row', gap: 10 },
+  pinOuter: { flex: 1, minHeight: 84, margin: 3 },
   pinBtn: {
-    flex: 1,
     minHeight: 84,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: c.line,
-    backgroundColor: c.panel,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,

@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ZineBackdrop } from '@/components/intro';
+import { Splotch } from '@/components/splotch';
 import { supabase } from '@/lib/supabase';
 import { useSettings } from '@/store/settings';
 import { F, light as c } from '@/theme';
@@ -37,6 +38,7 @@ export default function Welcome() {
   );
 }
 
+/** A paint-splotch button (V1 spirit: physical, hand-made) carrying a ticket serial. */
 function Ticket({
   label,
   note,
@@ -50,19 +52,20 @@ function Ticket({
   primary?: boolean;
   onPress: () => void;
 }) {
+  const ink = primary ? c.onAccent : c.text;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
-      style={({ pressed }) => [styles.ticket, primary && styles.ticketPrimary, pressed && { opacity: 0.85 }]}>
-      <View style={{ flex: 1 }}>
-        <Text style={[styles.ticketLabel, primary && { color: c.onAccent }]}>{label.toUpperCase()}</Text>
-        <Text style={[styles.ticketNote, primary && { color: c.onAccent }]}>{note}</Text>
-      </View>
-      <View style={[styles.stub, primary && { borderLeftColor: 'rgba(248,243,231,0.5)' }]}>
-        <Text style={[styles.serial, primary && { color: c.onAccent }]}>{serial}</Text>
-      </View>
+      style={({ pressed }) => [styles.ticketOuter, pressed && { opacity: 0.85, transform: [{ scale: 0.98 }] }]}>
+      <Splotch color={primary ? c.accent : '#E3D6BC'} seed={`welcome:${label}`} style={{ flexGrow: 1 }} bodyStyle={styles.ticket}>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.ticketLabel, { color: ink }]}>{label.toUpperCase()}</Text>
+          <Text style={[styles.ticketNote, { color: primary ? c.onAccent : c.dim }]}>{note}</Text>
+        </View>
+        <Text style={[styles.serial, { color: primary ? c.onAccent : c.brick }]}>{serial}</Text>
+      </Splotch>
     </Pressable>
   );
 }
@@ -74,29 +77,10 @@ const styles = StyleSheet.create({
   tag: { fontFamily: F.serifItalic, fontSize: 24, lineHeight: 28, color: c.brick, textAlign: 'center', marginTop: 6 },
   blurb: { fontFamily: F.mono, fontSize: 13, lineHeight: 19, color: c.text, textAlign: 'center', marginTop: 18, maxWidth: 300 },
   actions: { gap: 12 },
-  ticket: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: 72,
-    backgroundColor: '#F8F3E7',
-    borderWidth: 1.5,
-    borderColor: c.text,
-    borderRadius: 6,
-    paddingLeft: 18,
-    transform: [{ rotate: '-0.6deg' }],
-  },
-  ticketPrimary: { backgroundColor: c.accent, borderColor: c.accent, transform: [{ rotate: '0.6deg' }] },
-  ticketLabel: { fontFamily: F.zine, fontSize: 26, color: c.text, letterSpacing: 1 },
-  ticketNote: { fontFamily: F.mono, fontSize: 12, color: c.dim },
-  stub: {
-    width: 40,
-    alignSelf: 'stretch',
-    borderLeftWidth: 1.5,
-    borderLeftColor: c.line,
-    borderStyle: 'dashed',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  serial: { fontFamily: F.mono, fontSize: 11, color: c.brick, width: 60, textAlign: 'center', transform: [{ rotate: '90deg' }] },
+  ticketOuter: { minHeight: 76, marginHorizontal: 6 },
+  ticket: { flexDirection: 'row', alignItems: 'center', minHeight: 76, paddingLeft: 22, paddingRight: 10 },
+  ticketLabel: { fontFamily: F.zine, fontSize: 26, letterSpacing: 1 },
+  ticketNote: { fontFamily: F.mono, fontSize: 12 },
+  serial: { fontFamily: F.mono, fontSize: 11, width: 60, textAlign: 'center', transform: [{ rotate: '90deg' }] },
   dev: { fontFamily: F.mono, fontSize: 11, color: c.dim, textAlign: 'center', marginTop: 4 },
 });

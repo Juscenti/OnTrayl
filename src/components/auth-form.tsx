@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Splotch } from '@/components/splotch';
 import { authService, useAuth } from '@/lib/auth';
 import { F, light as c } from '@/theme';
 
@@ -68,8 +69,10 @@ export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
             accessibilityState={{ disabled: !valid || busy }}
             disabled={!valid || busy}
             onPress={submit}
-            style={({ pressed }) => [styles.stamp, (!valid || busy) && { opacity: 0.45 }, pressed && { opacity: 0.8 }]}>
-            <Text style={styles.stampText}>{busy ? '…' : signup ? 'SIGN UP' : 'LOG IN'}</Text>
+            style={({ pressed }) => [styles.stampOuter, (!valid || busy) && { opacity: 0.45 }, pressed && { opacity: 0.8 }]}>
+            <Splotch color={c.brick} seed={`auth:${mode}`} style={{ flexGrow: 1 }} bodyStyle={styles.stamp}>
+              <Text style={styles.stampText}>{busy ? '…' : signup ? 'SIGN UP' : 'LOG IN'}</Text>
+            </Splotch>
           </Pressable>
           <Pressable accessibilityRole="link" onPress={() => router.replace(signup ? '/login' : '/signup')} hitSlop={8}>
             <Text style={styles.switch}>{signup ? 'Already have an account? Log in' : 'New here? Sign up'}</Text>
@@ -150,15 +153,8 @@ const styles = StyleSheet.create({
     borderBottomColor: c.text,
     paddingHorizontal: 2,
   },
-  stamp: {
-    marginTop: 8,
-    minHeight: 64,
-    borderRadius: 32,
-    backgroundColor: c.brick,
-    alignItems: 'center',
-    justifyContent: 'center',
-    transform: [{ rotate: '-1.5deg' }],
-  },
+  stampOuter: { marginTop: 8, minHeight: 64, marginHorizontal: 6 },
+  stamp: { minHeight: 64, alignItems: 'center', justifyContent: 'center' },
   stampText: { fontFamily: F.zine, fontSize: 28, color: c.onAccent, letterSpacing: 2 },
   switch: { fontFamily: F.mono, fontSize: 13, color: c.accent, textAlign: 'center', textDecorationLine: 'underline' },
   note: { fontFamily: F.mono, fontSize: 11, color: c.dim, textAlign: 'center' },

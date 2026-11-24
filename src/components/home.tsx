@@ -16,6 +16,7 @@ import { F, makeStyles, useTheme } from '@/theme';
 
 import { Label, ProgressBar, Tile } from './kit';
 import { NotificationRow } from './notification-row';
+import { Splotch } from './splotch';
 
 /**
  * Run tab home. Order (brief §3): header, 4 stats, weekly goal + streak, Run Solo / Run Together,
@@ -147,18 +148,21 @@ function BigAction({
   onPress: () => void;
 }) {
   const s = useStyles();
+  const c = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${title}. ${subtitle}`}
       onPress={onPress}
-      style={({ pressed }) => [s.big, primary ? s.bigPrimary : s.bigSecondary, pressed && { opacity: 0.85 }]}>
-      <View style={{ flex: 1 }}>
-        <Text style={[s.bigTitle, primary && s.onAccent]}>{title.toUpperCase()}</Text>
-        <Text style={[s.bigSub, primary && s.onAccent]}>{subtitle}</Text>
-      </View>
-      {primary ? <View style={s.youDot} /> : <View style={s.palSquare} />}
-      <Text style={[s.chev, primary && s.onAccent]}>›</Text>
+      style={({ pressed }) => [s.bigOuter, pressed && { opacity: 0.85, transform: [{ scale: 0.98 }] }]}>
+      <Splotch color={primary ? c.accent : c.line} seed={`home:${title}`} style={{ flexGrow: 1 }} bodyStyle={s.big}>
+        <View style={{ flex: 1 }}>
+          <Text style={[s.bigTitle, primary && s.onAccent]}>{title.toUpperCase()}</Text>
+          <Text style={[s.bigSub, primary && s.onAccent]}>{subtitle}</Text>
+        </View>
+        {primary ? <View style={s.youDot} /> : <View style={s.palSquare} />}
+        <Text style={[s.chev, primary && s.onAccent]}>›</Text>
+      </Splotch>
     </Pressable>
   );
 }
@@ -178,16 +182,14 @@ const useStyles = makeStyles((c) => ({
   streakLine: { flexDirection: 'row', alignItems: 'baseline', gap: 4 },
   streakBig: { color: c.accentInk, fontFamily: F.displayBold, fontSize: 38, lineHeight: 44 },
   streakUnit: { color: c.dim, fontFamily: F.monoBold, fontSize: 11, letterSpacing: 1 },
+  bigOuter: { minHeight: 76, marginHorizontal: 4, marginVertical: 2 },
   big: {
     minHeight: 76,
-    borderRadius: 12,
     paddingHorizontal: 18,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
   },
-  bigPrimary: { backgroundColor: c.accent },
-  bigSecondary: { backgroundColor: c.panel, borderWidth: 1.5, borderColor: c.text },
   bigTitle: { color: c.text, fontFamily: F.displayBold, fontSize: 24, letterSpacing: 1.5, lineHeight: 30 },
   bigSub: { color: c.dim, fontFamily: F.mono, fontSize: 12 },
   onAccent: { color: c.onAccent },
