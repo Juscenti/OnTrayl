@@ -12,7 +12,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 
-import { F, light, makeStyles, useTheme, type Palette } from '@/theme';
+import { F, makeStyles, useTheme, type Palette } from '@/theme';
 
 /**
  * Trayl design kit: a blend of the three concepts in docs/design.
@@ -20,8 +20,6 @@ import { F, light, makeStyles, useTheme, type Palette } from '@/theme';
  * V3 forest-green accents and huge numbers. All colours come from the active theme.
  */
 export { F };
-/** @deprecated static light palette for code not yet on useTheme(). */
-export const C = light;
 
 type ButtonKind = 'primary' | 'secondary' | 'danger' | 'ghost' | 'pal';
 
@@ -519,15 +517,3 @@ const useStyles = makeStyles((c) => ({
   settingLabel: { color: c.text, fontFamily: F.body, fontSize: 17 },
 }));
 
-/** @deprecated use useInputStyle() for theme-aware inputs. */
-export const inputStyle: TextStyle = {
-  backgroundColor: light.panel,
-  color: light.text,
-  borderRadius: 6,
-  borderWidth: 1,
-  borderColor: light.line,
-  paddingHorizontal: 14,
-  minHeight: 48,
-  fontSize: 16,
-  fontFamily: F.mono,
-};
