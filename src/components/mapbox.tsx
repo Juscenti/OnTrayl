@@ -1,6 +1,7 @@
 import { isRunningInExpoGo } from 'expo';
 import type * as RNMapbox from '@rnmapbox/maps';
 import type * as RNMaps from 'react-native-maps';
+import * as Location from 'expo-location';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { StyleProp, ViewStyle } from 'react-native';
 
@@ -50,10 +51,27 @@ function GoMapView({ style, children }: { style?: StyleProp<ViewStyle>; children
     );
   }, []);
 
+  // Jump straight to your last known spot at the follow zoom, instead of opening zoomed out
+  // over the whole region and waiting for the first GPS fix.
+  const snapToMe = useCallback(async () => {
+    const zoom = followZoom.current;
+    if (zoom == null) return;
+    const l = await Location.getLastKnownPositionAsync().catch(() => null);
+    if (!l) return;
+    const d = deltaForZoom(zoom);
+    ref.current?.animateToRegion(
+      { latitude: l.coords.latitude, longitude: l.coords.longitude, latitudeDelta: d, longitudeDelta: d },
+      0,
+    );
+  }, []);
+
   const [ctl] = useState<Ctl>(() => ({
     follow: (zoom) => {
       followZoom.current = zoom;
-      if (zoom != null) setShowsUser(true);
+      if (zoom != null) {
+        setShowsUser(true);
+        if (ready.current) snapToMe();
+      }
     },
     showUser: () => setShowsUser(true),
     fit: (box, pad) => {
@@ -74,6 +92,7 @@ function GoMapView({ style, children }: { style?: StyleProp<ViewStyle>; children
         onMapReady={() => {
           ready.current = true;
           if (pendingFit.current) doFit(pendingFit.current.box, pendingFit.current.pad);
+          else snapToMe();
         }}
         onUserLocationChange={(e) => {
           const c = e.nativeEvent.coordinate;

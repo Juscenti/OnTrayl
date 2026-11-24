@@ -204,7 +204,7 @@ export function RunMap() {
             logoPosition={{ bottom: 8, left: 8 }}>
             {permission === 'granted' && (
               <>
-                <Camera followUserLocation followZoomLevel={16} followPitch={0} animationMode="flyTo" />
+                <Camera followUserLocation followZoomLevel={18} followPitch={0} animationMode="flyTo" defaultSettings={{ zoomLevel: 18 }} />
                 <LocationPuck puckBearingEnabled puckBearing="heading" pulsing={{ isEnabled: true, color: c.accent }} />
               </>
             )}

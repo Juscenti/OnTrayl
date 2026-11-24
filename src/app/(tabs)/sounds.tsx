@@ -60,7 +60,7 @@ export default function PinsScreen() {
           scaleBarEnabled={false}
           logoPosition={{ bottom: 6, right: 6 }}
           attributionPosition={{ bottom: 6, left: 6 }}>
-          <Camera followUserLocation followZoomLevel={15} followPitch={0} />
+          <Camera followUserLocation followZoomLevel={17} followPitch={0} defaultSettings={{ zoomLevel: 17 }} />
           <LocationPuck />
           <PinMarkers
             items={shown}
