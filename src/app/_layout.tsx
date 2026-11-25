@@ -1,10 +1,10 @@
 import { Caveat_600SemiBold } from '@expo-google-fonts/caveat';
 import { IBMPlexMono_400Regular, IBMPlexMono_600SemiBold } from '@expo-google-fonts/ibm-plex-mono';
 import {
-  BricolageGrotesque_400Regular,
-  BricolageGrotesque_500Medium,
-  BricolageGrotesque_600SemiBold,
-} from '@expo-google-fonts/bricolage-grotesque';
+  CourierPrime_400Regular,
+  CourierPrime_400Regular_Italic,
+  CourierPrime_700Bold,
+} from '@expo-google-fonts/courier-prime';
 import { Oswald_600SemiBold, Oswald_700Bold } from '@expo-google-fonts/oswald';
 import { SpecialElite_400Regular } from '@expo-google-fonts/special-elite';
 import { useFonts } from 'expo-font';
@@ -29,9 +29,9 @@ export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
     Oswald_600SemiBold,
     Oswald_700Bold,
-    BricolageGrotesque_400Regular,
-    BricolageGrotesque_500Medium,
-    BricolageGrotesque_600SemiBold,
+    CourierPrime_400Regular,
+    CourierPrime_400Regular_Italic,
+    CourierPrime_700Bold,
     IBMPlexMono_400Regular,
     IBMPlexMono_600SemiBold,
     SpecialElite_400Regular,

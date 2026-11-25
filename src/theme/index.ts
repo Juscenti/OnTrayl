@@ -68,11 +68,11 @@ export const dark: Palette = {
 export const F = {
   display: 'Oswald_600SemiBold', // big numbers
   displayBold: 'Oswald_700Bold',
-  // Bricolage Grotesque: a grotesque with a little quirk in its shapes; pairs with the typewriter
-  // labels and condensed numbers without looking dressed up.
-  head: 'BricolageGrotesque_600SemiBold', // headings, names, greetings
-  lead: 'BricolageGrotesque_500Medium', // taglines and lead-ins
-  body: 'BricolageGrotesque_400Regular', // running text
+  // Courier Prime: a typewriter face for headings and text, so the whole app reads like the V1
+  // zine. IBM Plex Mono stays for small labels; Oswald for big numbers.
+  head: 'CourierPrime_700Bold', // headings, names, greetings
+  lead: 'CourierPrime_400Regular_Italic', // taglines and lead-ins
+  body: 'CourierPrime_400Regular', // running text
   mono: 'IBMPlexMono_400Regular', // typewriter labels and data
   monoBold: 'IBMPlexMono_600SemiBold',
   zine: 'SpecialElite_400Regular', // V1 splash and welcome

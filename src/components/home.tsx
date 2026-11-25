@@ -187,7 +187,7 @@ function BigAction({
 const useStyles = makeStyles((c) => ({
   screen: { flex: 1, backgroundColor: c.bg, paddingHorizontal: 16, gap: 10 },
   header: { gap: 2, marginBottom: 2 },
-  greeting: { color: c.accentInk, fontFamily: F.head, fontSize: 30, lineHeight: 36, letterSpacing: -0.6 },
+  greeting: { color: c.accentInk, fontFamily: F.head, fontSize: 27, lineHeight: 33 },
   tiles: { flexDirection: 'row', gap: 6, marginTop: -4 },
   goalRow: { flexDirection: 'row', gap: 8 },
   card: { backgroundColor: c.panel, borderRadius: 10, borderWidth: 1, borderColor: c.line, padding: 12, gap: 6 },
