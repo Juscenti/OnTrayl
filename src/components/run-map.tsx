@@ -309,7 +309,7 @@ function PinButton({ label, glyph, onPress }: { label: string; glyph: string; on
 const useStyles = makeStyles((c) => ({
   screen: { flex: 1, backgroundColor: c.bg, paddingHorizontal: 14, gap: 8 },
   head: { gap: 0 },
-  routeName: { color: c.accentInk, fontFamily: F.serif, fontSize: 22, lineHeight: 26 },
+  routeName: { color: c.accentInk, fontFamily: F.head, fontSize: 22, lineHeight: 26 },
   lineBanner: {
     backgroundColor: c.accentSoft,
     borderRadius: 8,

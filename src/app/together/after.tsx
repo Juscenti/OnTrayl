@@ -86,5 +86,5 @@ export default function AfterRun() {
 const useStyles = makeStyles((c) => ({
   root: { flex: 1, backgroundColor: c.bg, padding: 16, gap: 16 },
   ask: { gap: 12, alignItems: 'center', paddingVertical: 12 },
-  q: { color: c.accentInk, fontFamily: F.serif, fontSize: 28, textAlign: 'center' },
+  q: { color: c.accentInk, fontFamily: F.head, fontSize: 28, textAlign: 'center' },
 }));

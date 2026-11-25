@@ -211,7 +211,7 @@ const useStyles = makeStyles((c) => ({
   gearText: { color: c.accentInk, fontFamily: F.monoBold, fontSize: 13 },
   identity: { flexDirection: 'row', gap: 18, alignItems: 'center', marginTop: 8 },
   who: { flex: 1, gap: 3 },
-  name: { color: c.accentInk, fontFamily: F.serif, fontSize: 28, lineHeight: 32 },
+  name: { color: c.accentInk, fontFamily: F.head, fontSize: 28, lineHeight: 32, letterSpacing: -0.6 },
   nick: { color: c.brick, fontFamily: F.hand, fontSize: 22, lineHeight: 24 },
   passportStamp: { position: 'absolute', right: -6, top: -22, transform: [{ rotate: '9deg' }], opacity: 0.85, paddingHorizontal: 8 },
   bio: { marginTop: 4 },
@@ -222,5 +222,5 @@ const useStyles = makeStyles((c) => ({
   factValue: { color: c.text, fontFamily: F.monoBold, fontSize: 14 },
   partner: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48 },
   palMark: { width: 14, height: 14, borderRadius: 2, backgroundColor: c.pal },
-  partnerName: { color: c.text, fontFamily: F.serif, fontSize: 18 },
+  partnerName: { color: c.text, fontFamily: F.head, fontSize: 18 },
 }));

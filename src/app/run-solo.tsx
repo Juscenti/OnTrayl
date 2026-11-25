@@ -169,7 +169,7 @@ const useStyles = makeStyles((c) => ({
     backgroundColor: c.panel,
   },
   routeOn: { borderColor: c.accentInk, borderWidth: 1.5, backgroundColor: c.accentSoft },
-  routeName: { color: c.accentInk, fontFamily: F.serif, fontSize: 19 },
+  routeName: { color: c.accentInk, fontFamily: F.head, fontSize: 19 },
   star: { fontSize: 26 },
   ghostBox: { gap: 10, marginTop: 6 },
   runRow: {

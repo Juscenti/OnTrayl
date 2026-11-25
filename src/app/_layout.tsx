@@ -1,10 +1,10 @@
 import { Caveat_600SemiBold } from '@expo-google-fonts/caveat';
 import { IBMPlexMono_400Regular, IBMPlexMono_600SemiBold } from '@expo-google-fonts/ibm-plex-mono';
 import {
-  Newsreader_400Regular,
-  Newsreader_400Regular_Italic,
-  Newsreader_500Medium,
-} from '@expo-google-fonts/newsreader';
+  BricolageGrotesque_400Regular,
+  BricolageGrotesque_500Medium,
+  BricolageGrotesque_600SemiBold,
+} from '@expo-google-fonts/bricolage-grotesque';
 import { Oswald_600SemiBold, Oswald_700Bold } from '@expo-google-fonts/oswald';
 import { SpecialElite_400Regular } from '@expo-google-fonts/special-elite';
 import { useFonts } from 'expo-font';
@@ -29,9 +29,9 @@ export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
     Oswald_600SemiBold,
     Oswald_700Bold,
-    Newsreader_400Regular,
-    Newsreader_400Regular_Italic,
-    Newsreader_500Medium,
+    BricolageGrotesque_400Regular,
+    BricolageGrotesque_500Medium,
+    BricolageGrotesque_600SemiBold,
     IBMPlexMono_400Regular,
     IBMPlexMono_600SemiBold,
     SpecialElite_400Regular,
@@ -68,7 +68,7 @@ export default function RootLayout() {
         screenOptions={{
           headerStyle: { backgroundColor: c.bg },
           headerTintColor: c.accentInk,
-          headerTitleStyle: { fontFamily: F.serif, fontSize: 20, color: c.accentInk },
+          headerTitleStyle: { fontFamily: F.head, fontSize: 20, color: c.accentInk },
           headerShadowVisible: false,
           contentStyle: { backgroundColor: c.bg },
         }}>

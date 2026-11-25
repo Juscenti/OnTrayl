@@ -23,6 +23,6 @@ export function SheetHeader({ title, eyebrow }: { title: string; eyebrow?: strin
 
 const useStyles = makeStyles((c) => ({
   root: { gap: 2, marginBottom: 14 },
-  title: { color: c.accentInk, fontFamily: F.serif, fontSize: 28, lineHeight: 34 },
+  title: { color: c.accentInk, fontFamily: F.head, fontSize: 28, lineHeight: 34 },
   rule: { width: 28, height: 2, backgroundColor: c.brick, marginTop: 6 },
 }));

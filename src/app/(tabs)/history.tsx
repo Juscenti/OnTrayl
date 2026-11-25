@@ -132,7 +132,7 @@ const useStyles = makeStyles((c) => ({
   root: { flex: 1, backgroundColor: c.bg, paddingHorizontal: 16, gap: 14 },
   list: { gap: 10, paddingBottom: 24 },
   topLine: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  name: { color: c.accentInk, fontFamily: F.serif, fontSize: 19, flexShrink: 1 },
+  name: { color: c.accentInk, fontFamily: F.head, fontSize: 19, flexShrink: 1 },
   statLine: { flexDirection: 'row', alignItems: 'baseline', gap: 4 },
   big: { color: c.text, fontFamily: F.display, fontSize: 28, lineHeight: 36, fontVariant: ['tabular-nums'] },
   unit: { color: c.dim, fontFamily: F.mono, fontSize: 13 },

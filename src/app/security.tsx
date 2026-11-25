@@ -166,7 +166,7 @@ const useStyles = makeStyles((c) => ({
   content: { paddingHorizontal: 18, paddingBottom: 56, gap: 18 },
   back: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
   backText: { color: c.accentInk, fontFamily: F.monoBold, fontSize: 14 },
-  title: { color: c.accentInk, fontFamily: F.serif, fontSize: 40, lineHeight: 46 },
+  title: { color: c.accentInk, fontFamily: F.head, fontSize: 40, lineHeight: 46, letterSpacing: -0.8 },
   rule: { width: 28, height: 2, backgroundColor: c.brick, marginTop: 6 },
   field: { gap: 2, paddingTop: 12 },
   input: {

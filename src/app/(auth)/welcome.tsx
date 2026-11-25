@@ -74,7 +74,7 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: c.bg, paddingHorizontal: 24, justifyContent: 'space-between' },
   cover: { marginTop: '28%', alignItems: 'center' },
   word: { fontFamily: F.zine, fontSize: 80, color: c.accent, letterSpacing: 4, transform: [{ rotate: '-3deg' }] },
-  tag: { fontFamily: F.serifItalic, fontSize: 24, lineHeight: 28, color: c.brick, textAlign: 'center', marginTop: 6 },
+  tag: { fontFamily: F.lead, fontSize: 24, lineHeight: 28, color: c.brick, textAlign: 'center', marginTop: 6 },
   blurb: { fontFamily: F.mono, fontSize: 13, lineHeight: 19, color: c.text, textAlign: 'center', marginTop: 18, maxWidth: 300 },
   actions: { gap: 12 },
   ticketOuter: { minHeight: 76, marginHorizontal: 6 },

@@ -92,7 +92,7 @@ Read the PDF before building any screen. If you can't read PDFs directly, extrac
 | `pal` | `#C7702E` | `#E99A55` | Live partner (square) |
 | `ghost` | `#8A8272` | `#A99C85` | Ghost (hollow, dashed) |
 
-Fonts: Oswald (big numbers), Newsreader (serif headings/body), IBM Plex Mono (typewriter labels), Special Elite (zine screens). Use `makeStyles((c) => …)` and the kit in `src/components/kit.tsx` (Button, HoldButton, Tile, Ticket, Stamp, Title, Label, Segmented, Chip, SettingRow, Toggle).
+Fonts: Oswald (big numbers), Bricolage Grotesque (headings and body; replaced Newsreader, which the user found too fancy), IBM Plex Mono (typewriter labels), Special Elite (zine screens), Caveat (margin notes). Use `makeStyles((c) => …)` and the kit in `src/components/kit.tsx` (Button, HoldButton, Tile, Ticket, Stamp, Title, Label, Segmented, Chip, SettingRow, Toggle).
 
 ### Marker legend (UI rule from page 2)
 Shape and fill differ as well as colour, so colour-blind runners and runners in bright sun can tell them apart:

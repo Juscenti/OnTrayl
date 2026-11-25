@@ -116,6 +116,6 @@ const styles = StyleSheet.create({
     transform: [{ rotate: '-4deg' }],
   },
   word: { fontFamily: F.zine, fontSize: 76, color: light.accent, letterSpacing: 4 },
-  tag: { fontFamily: F.serifItalic, fontSize: 22, lineHeight: 26, color: light.brick, marginTop: 8, textAlign: 'center' },
+  tag: { fontFamily: F.lead, fontSize: 22, lineHeight: 26, color: light.brick, marginTop: 8, textAlign: 'center' },
 });
 

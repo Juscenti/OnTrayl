@@ -9,7 +9,7 @@ export default function TogetherLayout() {
       screenOptions={{
         headerStyle: { backgroundColor: c.bg },
         headerTintColor: c.accentInk,
-        headerTitleStyle: { fontFamily: F.serif, fontSize: 20, color: c.accentInk },
+        headerTitleStyle: { fontFamily: F.head, fontSize: 20, color: c.accentInk },
         headerShadowVisible: false,
         contentStyle: { backgroundColor: c.bg },
       }}>

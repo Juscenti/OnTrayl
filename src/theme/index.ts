@@ -68,9 +68,11 @@ export const dark: Palette = {
 export const F = {
   display: 'Oswald_600SemiBold', // big numbers
   displayBold: 'Oswald_700Bold',
-  serif: 'Newsreader_500Medium', // headings
-  serifItalic: 'Newsreader_400Regular_Italic',
-  body: 'Newsreader_400Regular',
+  // Bricolage Grotesque: a grotesque with a little quirk in its shapes; pairs with the typewriter
+  // labels and condensed numbers without looking dressed up.
+  head: 'BricolageGrotesque_600SemiBold', // headings, names, greetings
+  lead: 'BricolageGrotesque_500Medium', // taglines and lead-ins
+  body: 'BricolageGrotesque_400Regular', // running text
   mono: 'IBMPlexMono_400Regular', // typewriter labels and data
   monoBold: 'IBMPlexMono_600SemiBold',
   zine: 'SpecialElite_400Regular', // V1 splash and welcome

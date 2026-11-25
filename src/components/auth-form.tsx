@@ -141,7 +141,7 @@ const styles = StyleSheet.create({
     transform: [{ rotate: '12deg' }],
   },
   title: { fontFamily: F.zine, fontSize: 48, lineHeight: 52, color: c.accent, marginTop: 36 },
-  sub: { fontFamily: F.serifItalic, fontSize: 20, color: c.brick, marginTop: 6 },
+  sub: { fontFamily: F.lead, fontSize: 20, color: c.brick, marginTop: 6 },
   form: { gap: 18, marginTop: 36 },
   label: { fontFamily: F.mono, fontSize: 11, letterSpacing: 1.2, color: c.dim },
   input: {

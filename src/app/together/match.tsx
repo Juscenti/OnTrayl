@@ -92,12 +92,12 @@ export default function MatchScreen() {
 const useStyles = makeStyles((c) => ({
   root: { flex: 1, backgroundColor: c.bg, padding: 16, gap: 14 },
   center: { alignItems: 'center', justifyContent: 'center' },
-  big: { color: c.accentInk, fontFamily: F.serif, fontSize: 28 },
-  vs: { color: c.accentInk, fontFamily: F.serif, fontSize: 30, textAlign: 'center' },
+  big: { color: c.accentInk, fontFamily: F.head, fontSize: 28 },
+  vs: { color: c.accentInk, fontFamily: F.head, fontSize: 30, textAlign: 'center' },
   card: { flex: 1, alignItems: 'center', gap: 6, padding: 16, borderRadius: 10, borderWidth: 1.5 },
   cardYou: { borderColor: c.accent, backgroundColor: c.accentSoft },
   cardPal: { borderColor: c.pal, backgroundColor: c.panel },
   youMark: { width: 40, height: 40, borderRadius: 20, backgroundColor: c.accent },
   palMark: { width: 40, height: 40, borderRadius: 6, backgroundColor: c.pal },
-  cardName: { color: c.text, fontFamily: F.serif, fontSize: 20 },
+  cardName: { color: c.text, fontFamily: F.head, fontSize: 20 },
 }));
